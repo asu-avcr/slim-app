@@ -179,20 +179,29 @@ abstract class AbstractController
     }
 
 
-    protected function response_410_gone(ResponseInterface $response, ?Twig $view): ResponseInterface
+    protected function response_404_not_found(ResponseInterface $response, ?Twig $view=NULL): ResponseInterface
+    // Respond with 404-not-found.
+    // No page content is provided.
+    {
+        if ($view) $view->render($response, 'http-errors/http-404-notfound.twig.html', []);
+        return $response->withStatus(404);
+    }
+
+
+    protected function response_410_gone(ResponseInterface $response, ?Twig $view=NULL): ResponseInterface
     // Respond with 410-gone.
     // If $view is set, render error webpage.
     {
-        if ($view) return $view->render($response, 'http-errors/http-410-gone.twig.html', []);
+        if ($view) $view->render($response, 'http-errors/http-410-gone.twig.html', []);
         return $response->withStatus(410);
     }
 
 
-    protected function response_429_too_many(ResponseInterface $response, ?Twig $view): ResponseInterface
+    protected function response_429_too_many(ResponseInterface $response, ?Twig $view=NULL): ResponseInterface
     // Respond with 410-gone.
     // If $view is set, render error webpage.
     {
-        if ($view) return $view->render($response, 'http-errors/http-429-too-many-requests.twig.html', []);
+        if ($view) $view->render($response, 'http-errors/http-429-too-many-requests.twig.html', []);
         return $response->withStatus(429);
     }
 
