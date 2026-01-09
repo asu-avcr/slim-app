@@ -108,7 +108,7 @@ abstract class AbstractLoginController extends AbstractController
                 $this->log->info("Login authorization for {$post->login}", ['login'=>$post->login]);
 
                 // verify TOTP secret has been set in use data, has minimal length and the length is a power of 2 [pow of 2: (($n & ($n-1)) == 0)]
-                $n = strlen($user['totp_secret']); 
+                $n = strlen($user['totp_secret'] ?? ''); 
                 if (static::LOGIN_USE_2FA && ( ($n<16) || (($n & ($n-1)) > 0) )) {
                     $this->log->warning("Invalid 2FA secret for user {$post->login}", ['user'=>$user]);
                     // show error
