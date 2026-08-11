@@ -26,6 +26,10 @@ This boilerplate helps with quickly setting up a ready-to-use application and in
 - [Application runtime](docs/application-runtime.md)
 - [IP range middleware](docs/ip-range-middleware.md)
 - [JSON object projections](docs/json-object.md)
+- [Example 01: basic website](examples/01-simple/README.md)
+- [Example 02: JSON REST API](examples/02-rest-api/README.md)
+- [Example 03: password and TOTP authentication](examples/03-authentication/README.md)
+- [Example 04: network policy and reverse-proxy trust](examples/04-network-policy/README.md)
 
 
 ## Installation and basic web application setup
@@ -57,17 +61,29 @@ $ rm -rf vendor
 $ composer install
 ```
 
-Note that when you do this and if you use the provided examples, you will also need to change the symlinks to html templates and the location of `autoload.php` script in `src/app.php`.
+The examples have no dependency-directory symlinks. Their application bootstrap checks a
+project-local `vendor/autoload.php` first, so a custom Composer vendor directory requires updating
+the documented `$autoload_paths` list in `src/Application.php`.
 
 
 ### Bootstrap
 
-To bootstrap a your new application, navigate to `vendor/asu/slim-app/examples` and choose one of the example application to start with. We will start with the most simple one. 
+Choose the example closest to the behavior you need:
+
+- [01 — basic website](examples/01-simple/README.md): routing, configuration, and Twig;
+- [02 — JSON REST API](examples/02-rest-api/README.md): JSON parsing, validation, and responses;
+- [03 — authentication](examples/03-authentication/README.md): password, TOTP, throttling, and sessions;
+- [04 — network policy](examples/04-network-policy/README.md): IP allow-listing, trusted proxies,
+  canonical URLs, and error-boundary behavior.
+
+Each README states its dependencies, public interface, security constraints, and run commands.
+To bootstrap a basic project from an installed SlimApp package, copy example 01 including hidden
+files such as `.htaccess`:
 
 Copy the content of `vendor/asu/slim-app/examples/01-simple` to the root of your project
 
 ```bash
-$ cp -r vendor/asu/slim-app/examples/01-simple/* .
+$ cp -a vendor/asu/slim-app/examples/01-simple/. .
 ```
 
 
@@ -80,13 +96,9 @@ $ cp -r vendor/asu/slim-app/examples/01-simple/* .
         - config.yaml                    # config file for your application
     + public/                            # web entry directory
     + src/                               # source code directory
-        + controllers/                   # controller classes
-        + middleware/                    # middleware classes
-        + schemas/                       # schemas for configuration and web requests
-        + services/                      # service classes
-        + utils/                         # utilities
+        + Controllers/                   # application controller classes
         + views/                         # web page templates
-        - app.php                        # main application file (entry point)
+        - Application.php                # application assembly and routes
     + vendor/                            # composer components directory
     - composer.json                      # composer config file
     - composer.lock                      # composer lock file
@@ -97,8 +109,10 @@ $ cp -r vendor/asu/slim-app/examples/01-simple/* .
 The application configuration is stored in `conf/config.yaml`. Only a minimal configuration is required to get started
 ```yaml
 application:
-    admin_email: admin@domain.com
     debug: true # false for production
+logging:
+    name: my-application
+    handlers: ['null']
 ```
 Configuration entries for other components are described bellow. This will do for now.
 
@@ -127,7 +141,6 @@ Here is the relevant part of a virtual host configuration for Apache 2:
         Options FollowSymLinks
         AllowOverride FileInfo
         Require all granted
-    </Directory>
     DocumentRoot /var/www/your-project/public
     DirectoryIndex index.php
 </VirtualHost>

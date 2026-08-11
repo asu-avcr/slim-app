@@ -1,0 +1,20 @@
+application:
+    # Absolute links use this configured origin rather than the request Host header.
+    base_url: http://127.0.0.1:8084
+
+    # Detailed errors are useful locally but must be disabled in production.
+    debug: true
+
+    # Direct connections are authorized from REMOTE_ADDR; localhost is never implicit.
+    allowed_hosts:
+        - 127.0.0.1
+        - ::1
+
+    # Direct mode has no trusted intermediary and ignores every forwarding header.
+    trusted_proxies: []
+    client_ip_header: null
+
+logging:
+    # NullHandler keeps the self-contained example free of filesystem side effects.
+    name: network-policy-example
+    handlers: ['null']

@@ -1,0 +1,24 @@
+application:
+    # This is the single public origin used for generated absolute links.
+    base_url: https://network.example.test
+
+    # Production error responses must not disclose exception details.
+    debug: false
+
+    # These documentation-only client networks may reach the application.
+    allowed_hosts:
+        - 203.0.113.0/24
+        - 2001:db8:1200::/48
+
+    # Trust only the addresses from which PHP actually receives proxy connections.
+    trusted_proxies:
+        - 127.0.0.0/8
+        - ::1
+
+    # The header becomes authoritative only for the trusted peers above.
+    client_ip_header: X-Forwarded-For
+
+logging:
+    # Replace NullHandler with deployment logging before production use.
+    name: network-policy-example
+    handlers: ['null']

@@ -1,0 +1,44 @@
+{
+    "$id": "https://github.com/asu-avcr/slim-app/examples/04-network-policy/config.schema.json",
+    "type": "object",
+    "additionalProperties": true,
+    "required": ["application"],
+    "properties": {
+        "application": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": [
+                "base_url",
+                "allowed_hosts",
+                "trusted_proxies",
+                "client_ip_header"
+            ],
+            "properties": {
+                "base_url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                },
+                "allowed_hosts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "uniqueItems": true
+                },
+                "trusted_proxies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "uniqueItems": true
+                },
+                "client_ip_header": {
+                    "enum": ["X-Forwarded-For", null]
+                }
+            }
+        }
+    }
+}

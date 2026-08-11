@@ -17,6 +17,7 @@ use SlimApp\Services\ConfigService;
 require_once __DIR__ . '/../../../examples/01-simple/src/Application.php';
 require_once __DIR__ . '/../../../examples/02-rest-api/src/Application.php';
 require_once __DIR__ . '/../../../examples/03-authentication/src/Application.php';
+require_once __DIR__ . '/../../../examples/04-network-policy/src/Application.php';
 
 
 class ExampleAuthenticationCache
@@ -110,6 +111,16 @@ class ExampleAuthenticationSession extends AbstractSession
     {
         return $this->token ?? '';
     }
+}
+
+
+
+
+class ProxyNetworkPolicyApplication extends \SlimAppExample\NetworkPolicy\Application
+// Load example 04's reverse-proxy configuration for isolated trust-boundary tests.
+{
+    const CONFIG_FILE = __DIR__
+        . '/../../../examples/04-network-policy/conf/config.reverse-proxy.yaml.example';
 }
 
 
@@ -292,6 +303,111 @@ class ExamplesTest extends TestCase
         self::assertTrue($session->value['mfa_verified']);
         self::assertArrayNotHasKey('totp_secret', $session->value);
         self::assertArrayNotHasKey('password', $session->value);
+    }
+
+
+    public function test_network_policy_example_allows_direct_loopback_and_ignores_header(): void
+    // Verify direct mode uses REMOTE_ADDR and returns links from the canonical base URL.
+    {
+        $app = \SlimAppExample\NetworkPolicy\Application::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeader('X-Forwarded-For', '198.51.100.10');
+
+        $response = $app->handle($request);
+        $document = json_decode((string) $response->getBody(), TRUE, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame(
+            'no-store, no-cache, must-revalidate, proxy-revalidate',
+            $response->getHeaderLine('Cache-Control')
+        );
+        self::assertTrue($document['authorized']);
+        self::assertSame('127.0.0.1', $document['client_ip']);
+        self::assertFalse($document['forwarded_resolution']);
+        self::assertSame('http://127.0.0.1:8084/', $document['links']['self']);
+    }
+
+
+    public function test_network_policy_example_rejects_untrusted_peer_despite_spoofed_header(): void
+    // Verify a direct client cannot grant itself access with an allowed forwarded address.
+    {
+        $app = \SlimAppExample\NetworkPolicy\Application::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '198.51.100.10'])
+            ->withHeader('X-Forwarded-For', '127.0.0.1');
+
+        $response = $app->handle($request);
+
+        self::assertSame(403, $response->getStatusCode());
+        self::assertSame(
+            'no-store, no-cache, must-revalidate, proxy-revalidate',
+            $response->getHeaderLine('Cache-Control')
+        );
+    }
+
+
+    public function test_network_policy_example_accepts_allowed_client_from_trusted_proxy(): void
+    // Verify proxy mode resolves a sanitized forwarded address from an explicitly trusted peer.
+    {
+        $app = ProxyNetworkPolicyApplication::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeader('X-Forwarded-For', '203.0.113.44');
+
+        $response = $app->handle($request);
+        $document = json_decode((string) $response->getBody(), TRUE, flags: JSON_THROW_ON_ERROR);
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame('203.0.113.44', $document['client_ip']);
+        self::assertTrue($document['forwarded_resolution']);
+        self::assertSame('https://network.example.test/', $document['links']['self']);
+    }
+
+
+    public function test_network_policy_example_rejects_forwarded_client_outside_allow_list(): void
+    // Verify a trusted proxy does not itself grant access to a disallowed originating client.
+    {
+        $app = ProxyNetworkPolicyApplication::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeader('X-Forwarded-For', '198.51.100.10');
+
+        $response = $app->handle($request);
+
+        self::assertSame(403, $response->getStatusCode());
+    }
+
+
+    public function test_network_policy_example_rejects_malformed_trusted_forwarding_field(): void
+    // Verify malformed metadata from a trusted proxy fails closed as invalid client input.
+    {
+        $app = ProxyNetworkPolicyApplication::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('GET', '/', ['REMOTE_ADDR' => '127.0.0.1'])
+            ->withHeader('X-Forwarded-For', 'unknown');
+
+        $response = $app->handle($request);
+
+        self::assertSame(400, $response->getStatusCode());
+    }
+
+
+    public function test_network_policy_example_error_uses_outer_boundary(): void
+    // Verify downstream exceptions become 500 responses outside inner response decoration.
+    {
+        $app = \SlimAppExample\NetworkPolicy\Application::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())->createServerRequest(
+            'GET',
+            '/demo/error',
+            ['REMOTE_ADDR' => '127.0.0.1']
+        );
+
+        $response = $app->handle($request);
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame('', $response->getHeaderLine('Cache-Control'));
     }
 
 

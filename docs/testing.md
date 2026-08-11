@@ -52,6 +52,11 @@ PHPUnit stores disposable result data in `.phpunit.cache/`. The directory is ign
 - `tests/Integration/Http/` exercises application construction, middleware, routing, and
   the outermost error boundary together in one PHP process. It also verifies that password-only
   login session state reaches response cookie transport.
+- `tests/Integration/Examples/` constructs all documented examples, exercises the basic and REST
+  request paths, compiles every template, completes the example authentication adapter's
+  password/TOTP flow with isolated cache and session doubles, and verifies direct, spoofed,
+  trusted-proxy, denied, malformed, and downstream-error paths for the network-policy example. It
+  does not contact Memcached or operate a reverse proxy.
 - `tests/Support/` contains test-only request handlers and the minimal test application.
 - `tests/Fixtures/` contains immutable schemas and input fixtures.
 
