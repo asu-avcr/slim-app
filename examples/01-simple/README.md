@@ -41,4 +41,5 @@ this repository's dependencies. After copying the example elsewhere, run `compos
 that project. Set `application.debug` to `false` before production deployment.
 
 See the [Slim 4 request lifecycle](https://www.slimframework.com/docs/v4/objects/request.html)
-and the repository's [application runtime contract](../../docs/application-runtime.md).
+and the repository's [configuration](../../docs/configuration.md) and
+[application runtime](../../docs/application-runtime.md) contracts.

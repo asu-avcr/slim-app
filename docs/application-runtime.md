@@ -6,6 +6,10 @@
 top-level HTTP error boundary. `SlimApp\Controllers\AbstractController::make_url()` provides
 absolute URLs for controller extensions using one configured, trusted origin.
 
+Configuration loading, layered schemas, and secret-handling boundaries are documented in
+[configuration](configuration.md). Shared container names and service initialization are documented
+in [application services](services.md).
+
 The request lifecycle follows the
 [Slim 4 middleware documentation](https://www.slimframework.com/docs/v4/concepts/middleware.html).
 
@@ -84,4 +88,3 @@ boundary. Verify required security and cache headers on 4xx and 5xx responses at
 `tests/Integration/Http/SlimAppTest.php` verifies that an application-middleware exception is
 converted to HTTP 500. `tests/Unit/Controllers/AbstractControllerTest.php` covers base paths,
 untrusted process request state, missing configuration, and origin-replacement attempts.
-

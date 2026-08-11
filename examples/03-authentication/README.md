@@ -91,5 +91,7 @@ permit comments. `conf/config.yaml` comments explain each concrete setting. Befo
 - replace the demonstration identity backend and add account lifecycle/revocation behavior.
 
 See [Security contracts](../../docs/security.md),
+[sessions and transports](../../docs/sessions.md),
+[application services](../../docs/services.md),
 [IP range middleware and throttling](../../docs/ip-range-middleware.md), and the
 [Slim 4 middleware documentation](https://www.slimframework.com/docs/v4/concepts/middleware.html).

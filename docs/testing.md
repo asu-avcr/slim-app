@@ -123,3 +123,7 @@ a target grammar is useful but does not replace executing it on the minimum runt
 
 Any public behavior change must update its tests and this document or the relevant canonical
 component documentation in the same change.
+
+Public configuration, external-service, and session contracts are maintained in
+[configuration](configuration.md), [application services](services.md), and
+[sessions and transports](sessions.md), respectively.

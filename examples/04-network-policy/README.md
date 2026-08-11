@@ -122,5 +122,7 @@ cannot prove that an edge overwrites attacker-controlled headers.
 
 The canonical behavior and migration details are in
 [IP range middleware](../../docs/ip-range-middleware.md) and
-[application runtime](../../docs/application-runtime.md). Slim's execution model is described in the
+[application runtime](../../docs/application-runtime.md). Configuration schema and secret-loading
+boundaries are documented in [configuration](../../docs/configuration.md). Slim's execution model is
+described in the
 [Slim 4 middleware documentation](https://www.slimframework.com/docs/v4/concepts/middleware.html).

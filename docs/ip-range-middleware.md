@@ -19,6 +19,9 @@ $app->add(IPRangeMiddleware::create($app));
 
 The shared application schema defines these optional `application` properties:
 
+See [configuration](configuration.md) for the configuration service, layered application schemas,
+and secret-handling boundary.
+
 | Property | Type and default | Purpose |
 | --- | --- | --- |
 | `allowed_hosts` | list of strings, `[]` | Exact client IP addresses and client CIDR ranges allowed to continue. |

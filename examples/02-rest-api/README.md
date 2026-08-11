@@ -59,5 +59,6 @@ derive it from an incoming `Host` or forwarding header. Set `debug: false` and c
 logging for production.
 
 See [JSON object projections](../../docs/json-object.md),
+[configuration](../../docs/configuration.md),
 [application runtime](../../docs/application-runtime.md), and the
 [Slim 4 response documentation](https://www.slimframework.com/docs/v4/objects/response.html).

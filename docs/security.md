@@ -15,6 +15,9 @@ Slim middleware ordering and request/response behavior follow the
 
 ### Session transport
 
+The complete object, middleware, configuration, error, and compatibility contracts are documented
+in [sessions and transports](sessions.md).
+
 - `CookieSessionMiddleware` reads `ServerRequestInterface::getCookieParams()` and writes the
   refreshed token to the returned PSR-7 response. It never reads `$_COOKIE` or calls
   `setcookie()`.
@@ -72,6 +75,10 @@ Slim middleware ordering and request/response behavior follow the
   [IP range middleware](ip-range-middleware.md).
 
 ### Secret handling and logs
+
+Configuration values are literal and SlimApp supplies no built-in secret-provider interpolation.
+See [configuration](configuration.md) and [application services](services.md) for deployment and
+side-effect boundaries.
 
 - Login error logs omit passwords, login challenges, legacy encrypted login tokens, TOTP codes,
   and TOTP secrets.
