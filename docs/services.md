@@ -10,13 +10,16 @@ fails when a declared service is unavailable.
 | --- | --- | --- |
 | Always; retains the complete configuration | `config` | `ConfigService` |
 | Always; validates the `logging` subsection when resolved | `log` | `LoggingService` |
+| Always; validates the optional `curl` subsection when resolved | `curl` | `CurlService` |
 | `cache` | `cache` | `CacheService` |
 | `database` | `db` | `DatabaseService` |
 | `ldap` | `ldap` | `LdapService` |
 | `mail` | `mail` | `MailService` |
 
-`config` and the lazy `log` definition are always registered. The other services are registered only
-when their top-level configuration section exists. A controller can use multiple services:
+`config`, the lazy `log` definition, and the lazy `curl` definition are always registered. The
+`curl` service uses bounded defaults when its optional configuration subsection is absent. The
+other services are registered only when their top-level configuration section exists. A controller
+can use multiple services:
 
 ```php
 use Psr\Http\Message\ResponseInterface;
@@ -47,6 +50,16 @@ class ReportController extends AbstractController
 Service factories validate their component schema when first resolved. Missing configuration,
 schema failures, connection failures, and transport failures are exceptions unless a method
 explicitly documents another result.
+
+## CurlService
+
+`CurlService` supplies the shared `curl` container entry for outbound HTTPS requests. It validates
+destinations and headers before network access, pins public DNS results for the transfer, disables
+redirects, verifies TLS, and bounds time and response memory. It supports GET, JSON POST,
+URL-encoded form POST, JSON response decoding, and explicit mutual-TLS credentials.
+
+The complete public interface, configuration, error behavior, and security boundary are documented
+in [cURL service](curl-service.md).
 
 ## LoggingService
 

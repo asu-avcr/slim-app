@@ -7,6 +7,7 @@ namespace SlimApp\Tests\Integration\Http;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
+use SlimApp\Services\CurlService;
 use SlimApp\Tests\Support\DefaultRouteApplication;
 use SlimApp\Tests\Support\TestApplication;
 
@@ -20,6 +21,18 @@ class SlimAppTest extends TestCase
         $application = TestApplication::create(FALSE);
 
         self::assertInstanceOf(\Slim\App::class, $application->application_get());
+    }
+
+
+    public function test_application_registers_one_shared_curl_service(): void
+    // Verify the default container exposes one lazy client even without explicit curl settings.
+    {
+        $container = TestApplication::create(FALSE)->application_get()->getContainer();
+        $first_service = $container->get('curl');
+        $second_service = $container->get('curl');
+
+        self::assertInstanceOf(CurlService::class, $first_service);
+        self::assertSame($first_service, $second_service);
     }
 
 

@@ -6,6 +6,9 @@ use Opis\JsonSchema\{Validator,Errors\ErrorFormatter};
 
 use function SlimApp\Utils\json_array_to_object;
 
+// load the function dependency for direct class usage because PSR-4 does not autoload functions
+require_once __DIR__ . '/../Utils/Utils.php';
+
 
 
 class JsonObject implements \JsonSerializable 

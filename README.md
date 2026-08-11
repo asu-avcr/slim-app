@@ -3,7 +3,8 @@
 SlimApp is a reusable application layer for the
 [Slim 4 PHP framework](https://www.slimframework.com/docs/v4/). It provides YAML configuration,
 validated service wiring, Twig integration, JSON helpers, session transports, authentication
-building blocks, logging, cache, database, LDAP, mail, and client-network authorization.
+building blocks, logging, bounded outbound HTTP, cache, database, LDAP, mail, and client-network
+authorization.
 
 The package supplies infrastructure rather than a complete identity or persistence policy.
 Applications remain responsible for choosing their writable data projections, authentication
@@ -13,7 +14,8 @@ backend, authorization rules, secret storage, and production deployment boundary
 
 - PHP 8.2 or newer;
 - [Composer](https://getcomposer.org/) for dependency installation;
-- the PHP YAML extension when configuration is loaded from `conf/config.yaml`; and
+- the PHP YAML extension when configuration is loaded from `conf/config.yaml`;
+- the PHP cURL extension for the shared outbound HTTP client; and
 - a PSR-7 web-server integration supported by Slim.
 
 Optional components require additional runtime support:
@@ -136,6 +138,8 @@ framework routing boundary.
   secret-handling requirements.
 - [Application services](docs/services.md): container names, logging, cache, database, LDAP, and
   mail contracts.
+- [cURL service](docs/curl-service.md): bounded outbound HTTPS, form and JSON requests, DNS
+  pinning, response semantics, and mutual TLS.
 - [Sessions and transports](docs/sessions.md): server-side and JWT sessions, cookies, Bearer
   transport, errors, and security boundaries.
 - [Application runtime](docs/application-runtime.md): construction, middleware order, the error

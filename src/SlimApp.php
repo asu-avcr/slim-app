@@ -7,9 +7,6 @@ use Slim\Factory\AppFactory;
 use Slim\Views\Twig;
 use Slim\Views\TwigMiddleware;
 
-// load utility function as this is not done by autoloader
-require_once __DIR__ . "/Utils/Utils.php";
-
 
 abstract class SlimApp
 // Abstract main application class.
@@ -23,6 +20,7 @@ abstract class SlimApp
     const SERVICE_DB_CLASS = '\SlimApp\Services\DatabaseService';
     const SERVICE_LDAP_CLASS = '\SlimApp\Services\LdapService';
     const SERVICE_CACHE_CLASS = '\SlimApp\Services\CacheService';
+    const SERVICE_CURL_CLASS = '\SlimApp\Services\CurlService';
 
     protected \Slim\App $application;
 
@@ -85,6 +83,11 @@ abstract class SlimApp
         // add logging service to the container
         $container->set('log', function () use ($container, $config) {
             return new (static::SERVICE_LOGGING_CLASS)($config->subsection('logging'));
+        });
+
+        // add the bounded outbound HTTP client to every application
+        $container->set('curl', function () use ($config) {
+            return new (static::SERVICE_CURL_CLASS)($config->subsection('curl'));
         });
 
         // add mail service to the container

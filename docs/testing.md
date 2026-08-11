@@ -3,7 +3,8 @@
 ## Purpose
 
 The test suite verifies SlimApp's reusable application layer without starting a web server.
-Unit tests cover isolated configuration, object, utility, session, and middleware behavior.
+Unit tests cover isolated configuration, object, utility, session, middleware, and outbound HTTP
+policy behavior.
 Integration tests construct a complete test application, pass PSR-7 requests to Slim, and
 assert the resulting PSR-7 responses.
 
@@ -88,7 +89,9 @@ mode has neither side effect.
 
 Tests must restore any superglobal values they modify. Unit and HTTP integration tests must
 not depend on MySQL, Memcached, LDAP, DNS, SMTP, or an external web server. Use PSR-7 request
-bodies instead of `php://input` so constructed requests behave like production requests.
+bodies instead of `php://input` so constructed requests behave like production requests. The
+ordinary cURL tests validate policy, response parsing, and container composition without resolving
+public DNS or opening an outbound connection.
 
 Configuration used by tests must contain no production credentials. The test application
 uses an in-memory configuration array with debug output disabled.

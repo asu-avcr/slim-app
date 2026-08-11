@@ -11,6 +11,15 @@ use SlimApp\Services\ConfigService;
 class ConfigServiceTest extends TestCase
 // Unit tests for configuration loading, lookup, and validation.
 {
+    public function test_config_service_loads_utility_dependency_without_application_bootstrap(): void
+    // Verify array configuration validation does not depend on constructing SlimApp first.
+    {
+        $config = new ConfigService(['application' => ['debug' => FALSE]], NULL);
+
+        self::assertFalse($config->debug);
+    }
+
+
     public function test_nested_values_defaults_and_debug_are_available(): void
     // Verify array configuration exposes nested values and documented defaults.
     {

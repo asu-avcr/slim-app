@@ -10,6 +10,7 @@
     "license": "MIT",
     "require": {
         "php": ">=8.2",
+        "ext-curl": "*",
         "slim/slim": "^4",
         "slim/psr7": "^1.7",
         "slim/twig-view": "^3.4",
@@ -25,7 +26,10 @@
     "autoload": {
         "psr-4": {
             "SlimApp\\": "src/"
-        }
+        },
+        "files": [
+            "src/Utils/Utils.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
