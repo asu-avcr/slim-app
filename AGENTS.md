@@ -60,7 +60,8 @@ function employee_contract_validate(array $contract): void
 
 Inside a function, add short `//` comments before meaningful logical blocks.
 Block comments start with lower-case text and explain intent or invariants, not
-obvious syntax.
+obvious syntax. The comment should explain what the block does. Additional lines may be added to 
+describe details if it is needed for clarity. Do not keep youself brief and give a good explanation at a level of mid-experienced progammer.
 
 ## PHP, persistence, and side effects
 

@@ -196,9 +196,22 @@ class MyController extends AbstractController
     public function webpage(Request $request, Response $response, array $args): Response 
     {
         $this->cache->set('key', $value);
+
+        // atomically create a value only when its key is absent
+        $claimed = $this->cache->add('claim', $value, 300);
+
+        // atomically initialize an absent counter to 1, then increment it
+        $attempt = $this->cache->increment('attempts', 1, 1, 300);
     }
 }
 ```
+
+`CacheService::add(string $key, mixed $value, int $expiration = 0): bool` returns
+`FALSE` when the namespaced key already exists or the cache rejects the operation.
+`CacheService::increment(string $key,
+int $offset = 1, int $initial_value = 0, int $expiration = 0): int|false` returns the
+new counter value or `FALSE` on a cache error. Non-zero expiration arguments are relative
+seconds for both methods.
 
 At the same time, you need to provide a configuration for caching service in the application's config file.
 

@@ -35,6 +35,39 @@ class FakeMemcachedClient
     }
 
 
+    public function add(string $key, mixed $value, int $expiration = 0): bool
+    // Store a value only when its key is absent, matching Memcached add semantics.
+    {
+        if (array_key_exists($key, $this->values)) {
+            $this->result_code = \Memcached::RES_NOTSTORED;
+            return FALSE;
+        }
+
+        $this->values[$key] = $value;
+        $this->result_code = \Memcached::RES_SUCCESS;
+        return TRUE;
+    }
+
+
+    public function increment(
+        string $key,
+        int $offset = 1,
+        int $initial_value = 0,
+        int $expiration = 0
+    ): int|false
+    // Increment an existing integer or initialize a missing counter.
+    {
+        if (!array_key_exists($key, $this->values)) {
+            $this->values[$key] = $initial_value;
+        } else {
+            $this->values[$key] += $offset;
+        }
+
+        $this->result_code = \Memcached::RES_SUCCESS;
+        return $this->values[$key];
+    }
+
+
     public function getResultCode(): int
     // Return the result code from the most recent operation.
     {
@@ -99,6 +132,28 @@ class CacheServiceTest extends TestCase
 
         self::assertFalse($found);
         self::assertFalse($value);
+    }
+
+
+    public function test_add_does_not_replace_an_existing_value(): void
+    // Verify callers can atomically claim a cache key only once.
+    {
+        $service = $this->service_create(new FakeMemcachedClient());
+
+        self::assertTrue($service->add('claim', 'first', 60));
+        self::assertFalse($service->add('claim', 'second', 60));
+        self::assertTrue($service->get('claim', $value));
+        self::assertSame('first', $value);
+    }
+
+
+    public function test_increment_initializes_and_updates_counter(): void
+    // Verify an absent counter starts at the requested initial value and then increments atomically.
+    {
+        $service = $this->service_create(new FakeMemcachedClient());
+
+        self::assertSame(1, $service->increment('attempts', 1, 1, 60));
+        self::assertSame(2, $service->increment('attempts', 1, 1, 60));
     }
 
 

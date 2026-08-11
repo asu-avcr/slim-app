@@ -47,12 +47,38 @@ Slim middleware ordering and request/response behavior follow the
 
 ### Secret handling and logs
 
-- Login error logs omit passwords, encrypted login tokens, TOTP codes, and TOTP secrets.
+- Login error logs omit passwords, login challenges, legacy encrypted login tokens, TOTP codes,
+  and TOTP secrets.
   User data passed to the TOTP template has its `totp_secret` field removed.
 - Request-body logging remains explicit through `include_post_request_data: TRUE` and reads at
   most 1001 bytes. Bodies longer than 1000 bytes are represented as `(data too big)`.
   Callers must not enable this option for routes carrying credentials, tokens, or sensitive
   personal data.
+
+### Two-factor login challenge
+
+- When `AbstractLoginController::LOGIN_USE_2FA` is true, successful password authentication
+  creates a 256-bit random `login_challenge`. The browser receives only its 64-character
+  lowercase hexadecimal representation. The password is neither placed in that value nor
+  retained in the cache.
+- The shared cache record contains the authenticated user array, login, language, and explicit
+  expiry needed to complete the TOTP stage. It therefore contains the user's `totp_secret` and
+  must receive the same access control and network isolation as other authentication state.
+  Cache keys contain a SHA-256 digest of the bearer challenge rather than the bearer value.
+- `LOGIN_CHALLENGE_TTL` controls the cache and application lifetime and defaults to 300 seconds.
+  `LOGIN_CHALLENGE_ATTEMPTS_MAX` defaults to five TOTP submissions. Attempts are incremented
+  atomically; an exhausted challenge is revoked even when IP-based attempt tracking is disabled.
+- A verified challenge is atomically claimed before `session_start()` runs. Its authenticated
+  state and attempt counter are then deleted while a replay marker remains until expiry. A
+  missing, malformed, expired, exhausted, or replayed challenge cannot create a session.
+- TOTP forms must submit `login_challenge` and `tfa_totp_code`. Invalid or expired challenges
+  return HTTP 400, exhausted challenges return HTTP 429, and cache-operation failures fail
+  closed. Invalid TOTP codes re-render the TOTP template while attempts remain.
+- This change intentionally provides no compatibility path for `login_token`; challenges issued
+  by an older deployment stop working during deployment. All application instances serving a
+  login flow must share the configured cache namespace. See the
+  [Slim 4 request documentation](https://www.slimframework.com/docs/v4/objects/request.html)
+  for parsed form handling.
 
 ## Compatibility
 
@@ -65,13 +91,7 @@ must also run on a real PHP 8.2 runtime in CI.
 These items were not changed because each affects architecture, authorization policy, token
 format, or a public extension contract.
 
-1. **High — two-stage login challenge:** `SlimApp\Utils\encrypt()` uses unauthenticated AES-128-CBC,
-   and `AbstractLoginController` places the user's password in the client-held encrypted
-   `login_token` without an expiry or one-time-use guarantee. The preferred replacement is a
-   random, short-lived, one-time challenge stored server-side; an AEAD token with explicit
-   issued/expiry claims is the stateless alternative. Either invalidates or migrates the
-   current token format.
-2. **High — IP allow-list trust boundary:** `IPRangeMiddleware` automatically allows a request
+1. **High — IP allow-list trust boundary:** `IPRangeMiddleware` automatically allows a request
    when `SERVER_ADDR === REMOTE_ADDR`. A local reverse proxy can make that true for every
    external client. Removing the implicit allowance and adding an explicit trusted-proxy
    policy changes deployment authorization behavior. Hostname and `*` allow-list entries also
@@ -79,23 +99,24 @@ format, or a public extension contract.
    The current hostname-detection expression does not match ordinary DNS names; repairing it
    would activate that currently fail-closed authorization path. Denials also return 401 where
    HTTP semantics normally call for 403.
-3. **High — non-2FA login completion:** successful password authentication redirects without
+2. **High — non-2FA login completion:** successful password authentication redirects without
    calling `session_start()` when `LOGIN_USE_2FA` is false. Fixing this requires changing the
    abstract session-start contract, which currently requires a non-null `TOTP` object.
-4. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
+3. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
    application middleware. Because Slim executes middleware last-in, first-out, exceptions
    raised by later middleware can sit outside the error handler. Reordering initialization is
    an application lifecycle change.
-5. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
+4. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
    `HTTP_HOST`. A configured canonical base URL is needed to eliminate Host-header poisoning;
    adding that required configuration changes consumers.
-6. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
+5. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
    or public instance property. Classes without a restrictive JSON schema can therefore expose
    unintended writable state. An explicit writable-property contract would change subclasses.
-7. **Medium — login throttling:** the get-then-set attempt counter is not atomic, and a valid
-   password resets it before TOTP succeeds. Correct throttling needs an atomic cache operation
-   and a decision about password-stage and TOTP-stage keys.
-8. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
+6. **Medium — IP login throttling:** the IP-based get-then-set attempt counter is not atomic.
+   Challenge-specific TOTP attempts are atomic and a valid password no longer resets the IP
+   counter before TOTP succeeds, but a complete correction still needs a policy decision about
+   password-stage and TOTP-stage IP keys.
+7. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
    undeclared `StringTemplate\SprintfEngine` dependency is absent, so the method cannot render
    templates in a normal installation. `HttpAuthSessionMiddleware` also has no response
    transport for a newly created JWT. Defining template syntax/dependency policy and JWT

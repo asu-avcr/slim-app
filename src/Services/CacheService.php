@@ -5,6 +5,7 @@ namespace SlimApp\Services;
 
 const MEMCACHED_SUCCESS     = \Memcached::RES_SUCCESS;
 const MEMCACHED_NOTFOUND    = \Memcached::RES_NOTFOUND;
+const MEMCACHED_NOTSTORED   = \Memcached::RES_NOTSTORED;
 
 class CacheService extends AbstractService
 {
@@ -47,12 +48,40 @@ class CacheService extends AbstractService
 
 
     public function set(string $key, mixed $value, int $expiration = 0): bool
+    // Store or replace a namespaced cache value.
     {
         if (!self::$memcached) throw new \Exception("SlimApp\Services\CacheService has been used without configuration");
 
         self::$memcached->set($this->namespace . $key, $value, $expiration ? time()+$expiration : 0);
         $result = $this->check_result_code([MEMCACHED_SUCCESS]);
         return ($result == MEMCACHED_SUCCESS);
+    }
+
+
+    public function add(string $key, mixed $value, int $expiration = 0): bool
+    // Atomically store a namespaced cache value only when its key does not exist.
+    {
+        if (!self::$memcached) throw new \Exception("SlimApp\Services\CacheService has been used without configuration");
+
+        self::$memcached->add($this->namespace . $key, $value, $expiration ? time()+$expiration : 0);
+        $result = $this->check_result_code([MEMCACHED_SUCCESS, MEMCACHED_NOTSTORED]);
+        return ($result == MEMCACHED_SUCCESS);
+    }
+
+
+    public function increment(string $key, int $offset = 1, int $initial_value = 0, int $expiration = 0): int|false
+    // Atomically increment a namespaced integer, creating it with the initial value when absent.
+    {
+        if (!self::$memcached) throw new \Exception("SlimApp\Services\CacheService has been used without configuration");
+
+        $value = self::$memcached->increment(
+            $this->namespace . $key,
+            $offset,
+            $initial_value,
+            $expiration ? time()+$expiration : 0
+        );
+        $result = $this->check_result_code([MEMCACHED_SUCCESS]);
+        return ($result == MEMCACHED_SUCCESS) ? $value : FALSE;
     }
 
 
@@ -98,4 +127,3 @@ class CacheService extends AbstractService
 
 
 }
-
