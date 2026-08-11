@@ -1,0 +1,9 @@
+# Copy this file to config.yaml and replace the public origin for your deployment.
+application:
+    base_url: https://api.example.test
+    debug: false
+
+# Replace NullHandler with a configured file or mail handler when operational logs are required.
+logging:
+    name: rest-api
+    handlers: ['null']

@@ -1,0 +1,19 @@
+{
+    "$id": "https://github.com/asu-avcr/slim-app/examples/02-rest-api/config.schema.json",
+    "type": "object",
+    "additionalProperties": true,
+    "required": ["application"],
+    "properties": {
+        "application": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["base_url"],
+            "properties": {
+                "base_url": {
+                    "type": "string",
+                    "pattern": "^https?://"
+                }
+            }
+        }
+    }
+}

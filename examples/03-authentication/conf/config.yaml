@@ -1,0 +1,37 @@
+application:
+    # Secure cookies require HTTPS; configure the externally visible deployment origin.
+    base_url: https://127.0.0.1:8443
+
+    # Detailed errors are for local learning only and must be false in production.
+    debug: true
+
+    # Both the cookie and server-side Memcached record use this fixed session lifetime.
+    session:
+        ttl: 900
+        autorefresh: false
+
+    # This direct-development setup trusts no forwarding metadata.
+    trusted_proxies: []
+    client_ip_header: null
+
+demo_user:
+    # These are demonstration values, not production credentials.
+    login: demo
+    display_name: Demo User
+
+    # password_hash is for the documented password "demo-password".
+    password_hash: '$2y$10$qnKfbnFt1a.OfFQenabho./t.qOeLn974w2iczi70BinqKqkaZwuG'
+
+    # This public test secret lets the README generate the current six-digit TOTP code.
+    totp_secret: JBSWY3DPEHPK3PXP
+
+cache:
+    # Login challenges, attempt counters, and sessions must share reachable Memcached state.
+    memcached_host: localhost
+    memcached_port: 11211
+    namespace: slimapp-authentication-example
+
+logging:
+    # NullHandler avoids local side effects; production should use an operational handler.
+    name: authentication-example
+    handlers: ['null']

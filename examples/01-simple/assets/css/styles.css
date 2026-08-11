@@ -1,9 +1,22 @@
+/* Keep presentation small so the application and Twig lifecycle remain the focus. */
 :root {
   --bs-font-sans-serif: "Noto Sans", system-ui, Arial, sans-serif;
 }
 
 h1,h2,h3,h4,h5,h6 {
-    font-family: "Roboto Condensed";
+    font-family: inherit;
 }
 
+/* Constrain the page to a readable text column without a CSS framework. */
+body {
+    font-family: var(--bs-font-sans-serif);
+    line-height: 1.5;
+    margin: 2rem auto;
+    max-width: 52rem;
+    padding: 0 1rem;
+}
 
+header {
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 1rem;
+}

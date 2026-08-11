@@ -1,0 +1,7 @@
+{% extends 'site-template.twig.html' %}
+
+{# Malformed, expired, or replayed login challenges end here. #}
+{% block content %}
+    <h1>Invalid login request</h1>
+    <p>Restart the sign-in flow from <a href="/login">the login page</a>.</p>
+{% endblock %}

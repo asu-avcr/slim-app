@@ -1,0 +1,7 @@
+{% extends 'site-template.twig.html' %}
+
+{# Production keeps internal exception detail out of the response body. #}
+{% block content %}
+    <h1>Authentication service error</h1>
+    <p>The request could not be completed safely. Please try again later.</p>
+{% endblock %}

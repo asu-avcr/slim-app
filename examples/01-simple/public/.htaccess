@@ -1,3 +1,4 @@
+# Send requests for non-file paths to the Slim front controller.
 RewriteEngine On
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

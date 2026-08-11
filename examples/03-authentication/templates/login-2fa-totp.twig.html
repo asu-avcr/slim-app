@@ -1,0 +1,14 @@
+{% extends 'site-template.twig.html' %}
+
+{# Stage two carries only the opaque server-side challenge and the one-time code. #}
+{% block content %}
+    <h1>Verify TOTP</h1>
+    {% if error %}<p class="error">Verification failed: {{ error }}</p>{% endif %}
+    {% if login_attempts_warning %}<p class="notice">The next failure will temporarily block this client.</p>{% endif %}
+
+    <form action="/login" method="post">
+        <input type="hidden" name="login_challenge" value="{{ login_challenge }}">
+        <label>Six-digit code <input name="tfa_totp_code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required></label>
+        <button type="submit">Create authenticated session</button>
+    </form>
+{% endblock %}

@@ -1,4 +1,8 @@
 application:
-    admin_email: admin@my-company.com
+    # Show detailed errors only while learning locally; production must use false.
     debug: true
 
+logging:
+    # AbstractController requires a logger; NullHandler keeps this example side-effect free.
+    name: simple-example
+    handlers: ['null']

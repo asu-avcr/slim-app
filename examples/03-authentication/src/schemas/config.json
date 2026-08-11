@@ -1,0 +1,62 @@
+{
+    "$id": "https://github.com/asu-avcr/slim-app/examples/03-authentication/config.schema.json",
+    "type": "object",
+    "additionalProperties": true,
+    "required": ["application", "demo_user", "cache"],
+    "properties": {
+        "application": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["base_url", "session"],
+            "properties": {
+                "base_url": {
+                    "type": "string",
+                    "pattern": "^https://"
+                },
+                "session": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "required": ["ttl", "autorefresh"],
+                    "properties": {
+                        "ttl": {
+                            "type": "integer",
+                            "minimum": 10
+                        },
+                        "autorefresh": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            }
+        },
+        "demo_user": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["login", "display_name", "password_hash", "totp_secret"],
+            "properties": {
+                "login": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                },
+                "display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                },
+                "password_hash": {
+                    "type": "string",
+                    "minLength": 50
+                },
+                "totp_secret": {
+                    "type": "string",
+                    "pattern": "^(?:[A-Z2-7]{16}|[A-Z2-7]{32}|[A-Z2-7]{64})$"
+                }
+            }
+        },
+        "cache": {
+            "type": "object",
+            "required": ["namespace"]
+        }
+    }
+}

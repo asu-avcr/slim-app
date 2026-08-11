@@ -1,0 +1,13 @@
+{% extends 'site-template.twig.html' %}
+
+{# Only the deliberately selected, non-secret session projection is displayed. #}
+{% block content %}
+    <h1>Authenticated account</h1>
+    <dl>
+        <dt>User</dt><dd>{{ session.display_name }} ({{ session.user_id }})</dd>
+        <dt>Method</dt><dd>{{ session.authentication_method }}</dd>
+        <dt>MFA verified</dt><dd>{{ session.mfa_verified ? 'yes' : 'no' }}</dd>
+        <dt>Authenticated at</dt><dd>{{ session.authenticated_at|date('c') }}</dd>
+    </dl>
+    <p class="notice">The session contains no password, TOTP code, challenge, or TOTP secret.</p>
+{% endblock %}

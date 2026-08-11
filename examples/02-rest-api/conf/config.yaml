@@ -1,0 +1,11 @@
+application:
+    # Absolute response links use this trusted origin, never the request Host header.
+    base_url: http://127.0.0.1:8082
+
+    # Detailed errors help locally but must be disabled in production.
+    debug: true
+
+logging:
+    # A no-op handler satisfies the controller contract without writing local files.
+    name: rest-api-example
+    handlers: ['null']

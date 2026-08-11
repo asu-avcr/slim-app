@@ -1,0 +1,24 @@
+# Copy to config.yaml, replace every demonstration identity value, and keep this file secret.
+application:
+    base_url: https://accounts.example.test
+    debug: false
+    session:
+        ttl: 900
+        autorefresh: false
+    trusted_proxies: []
+    client_ip_header: null
+
+demo_user:
+    login: replace-me
+    display_name: Replace Me
+    password_hash: '$2y$10$replace-with-password-hash-output'
+    totp_secret: REPLACEWITHBASE32SECRET
+
+cache:
+    memcached_host: localhost
+    memcached_port: 11211
+    namespace: replace-with-unique-namespace
+
+logging:
+    name: authentication
+    handlers: ['null']

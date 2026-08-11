@@ -1,21 +1,13 @@
 {% extends 'site-template.twig.html' %}
 
-{% block html_body_main_content %}
-    <h1>Example</h1>
-
+{# Twig escapes these values before placing them in HTML. #}
+{% block content %}
+    <h1>Controller data</h1>
     <ul>
-        <li>{{param1}}</li>
-        <li>{{param2}}</li>
-        <li>{{param3}}</li>
+        {% for value in values %}
+            <li>{{ value }}</li>
+        {% endfor %}
     </ul>
-
-    <h3>Server Vars dump</h3>
-    <pre>
-        {{server_vars|dump}}
-    </pre>
-
-    <p>
-        <a class="btn btn-secondary" onclick="history.go(-1);">Go Back</a>
-    </p>
+    <p>Request: <code>{{ request_method }} {{ request_path }}</code></p>
+    <p><a href="/">Return home</a></p>
 {% endblock %}
-

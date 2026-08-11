@@ -1,0 +1,7 @@
+{% extends 'site-template.twig.html' %}
+
+{# The independent IP or challenge attempt budget has been exhausted. #}
+{% block content %}
+    <h1>Too many attempts</h1>
+    <p>Wait for the configured limiter window before trying again.</p>
+{% endblock %}
