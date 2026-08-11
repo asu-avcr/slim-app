@@ -2,9 +2,7 @@
 
 namespace SlimApp\Middleware;
 
-use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\ResponseInterface as Response;
-use SlimApp\Objects\AbstractSession;
 
 
 
@@ -13,7 +11,7 @@ class AuthCookieSessionMiddleware extends CookieSessionMiddleware
 // This object overrides the response_invalid() method so it redirects unauthorized requests to
 // a given redirect path (a login page typically). 
 {
-    protected string $redirect_path;
+    protected string $redirect_path = '';
 
 
     protected function response_invalid(): Response

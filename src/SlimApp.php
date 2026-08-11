@@ -3,14 +3,9 @@
 namespace SlimApp;
 
 use DI\Container;
-use Psr\Http\Message\ResponseInterface as Response;
-use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Factory\AppFactory;
 use Slim\Views\Twig;
 use Slim\Views\TwigMiddleware;
-use Firebase\JWT\JWT;
-
-use Middleware\BodyJsonParserMiddleware;
 
 // load utility function as this is not done by autoloader
 require_once __DIR__ . "/Utils/Utils.php";
@@ -29,29 +24,46 @@ abstract class SlimApp
     const SERVICE_LDAP_CLASS = '\SlimApp\Services\LdapService';
     const SERVICE_CACHE_CLASS = '\SlimApp\Services\CacheService';
 
+    protected \Slim\App $application;
 
-    public static function create()
+
+    public static function create(bool $run = TRUE): static
     // Create the application.
     {
-        return new static();
+        return new static($run);
     }
 
 
-    public function __construct()
+    public function __construct(bool $run = TRUE)
     // Set up the application.
     {
         // create container (using PHP-DI) and application
         $container = new Container();
-        $application = AppFactory::createFromContainer($container);
+        $this->application = AppFactory::createFromContainer($container);
 
         $this->setup_services($container);
-        $this->setup_error_handler($application);
-        $this->setup_twig($application);
+        $this->setup_error_handler($this->application);
+        $this->setup_twig($this->application);
 
-        $this->routes($application);
-        $this->middleware($application);
+        $this->routes($this->application);
+        $this->middleware($this->application);
 
-        $application->run();
+        // keep the original front-controller behavior unless construction-only mode is requested
+        if ($run) $this->run();
+    }
+
+
+    public function application_get(): \Slim\App
+    // Return the configured Slim application for in-process handling or inspection.
+    {
+        return $this->application;
+    }
+
+
+    public function run(): void
+    // Run the configured Slim application using the active server request.
+    {
+        $this->application->run();
     }
 
 
@@ -60,41 +72,44 @@ abstract class SlimApp
     {
         // add config servics to the container
         $container->set('config', function () {
-            return new (static::SERVICE_CONFIG_CLASS)(static::CONFIG_FILE, static::CONFIG_SCHEMA);
+            return new (static::SERVICE_CONFIG_CLASS)(
+                static::CONFIG_FILE,
+                static::CONFIG_SCHEMA ?? 'default'
+            );
         });
 
         $config = $container->get('config');
 
         // add logging service to the container
         $container->set('log', function () use ($container, $config) {
-            return new (static::SERVICE_LOGGING_CLASS)($config->logging ?? NULL);
+            return new (static::SERVICE_LOGGING_CLASS)($config->subsection('logging'));
         });
 
         // add mail service to the container
-        if (isset($config->mail)) {
+        if ($config->get('mail') !== NULL) {
             $container->set('mail', function () use ($container, $config) {
-                return new (static::SERVICE_MAIL_CLASS)($config->mail);
+                return new (static::SERVICE_MAIL_CLASS)($config->subsection('mail'));
             });
         }
 
         // add database service to the container
-        if (isset($config->database)) {
+        if ($config->get('database') !== NULL) {
             $container->set('db', function () use ($container, $config) {
-                return new (static::SERVICE_DB_CLASS)($config->database);
+                return new (static::SERVICE_DB_CLASS)($config->subsection('database'));
             });
         }
 
         // add ldap service to the container
-        if (isset($config->ldap)) {
+        if ($config->get('ldap') !== NULL) {
             $container->set('ldap', function () use ($container, $config) {
-                return new (static::SERVICE_LDAP_CLASS)($config->ldap);
+                return new (static::SERVICE_LDAP_CLASS)($config->subsection('ldap'));
             });
         }
 
         // add cache service to the container
-        if (isset($config->cache)) {
+        if ($config->get('cache') !== NULL) {
             $container->set('cache', function () use ($container, $config) {
-                return new (static::SERVICE_CACHE_CLASS)($config->cache);
+                return new (static::SERVICE_CACHE_CLASS)($config->subsection('cache'));
             });
         }
 
@@ -112,7 +127,7 @@ abstract class SlimApp
     // Set up and integrate Twig template engine.
     {
         $config = $app->getContainer()->get('config');
-        $debug = $config->application->debug ?? FALSE;
+        $debug = $config->debug;
 
         // add error handling middleware
         $app->addErrorMiddleware($debug, !$debug, TRUE);
@@ -125,7 +140,7 @@ abstract class SlimApp
         if(!static::TWIG_TEMPLATES_DIR) return;
         
         $config = $app->getContainer()->get('config');
-        $debug = $config->application->debug ?? FALSE;
+        $debug = $config->debug;
 
         // create Twig template engine
         $twig = Twig::create(static::TWIG_TEMPLATES_DIR, ['cache'=>FALSE, 'debug'=>$debug]);
@@ -194,8 +209,11 @@ abstract class SlimApp
     // Define application routes.
     // (descendats may override)
     {
-        $app->get('/', function ($request, $response) {
-            return $response->getBody()->write('OK');
+        $app->get('/', function ($request, $response)
+        // Return the default health-style response.
+        {
+            $response->getBody()->write('OK');
+            return $response;
         });    
     }
 
@@ -208,4 +226,3 @@ abstract class SlimApp
 
 
 }
-

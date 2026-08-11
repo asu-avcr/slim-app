@@ -3,12 +3,10 @@
 namespace SlimApp\Services;
 
 
-use Monolog\Level;
 use Monolog\Logger;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\NativeMailerHandler;
-use Monolog\Formatter\JsonFormatter;
 
 
 
@@ -20,16 +18,18 @@ class LoggingService extends AbstractService
 
     protected Logger $logger;
 
+
     protected function initialize() 
+    // Build the configured Monolog handlers.
     {
         // create logger
-        $this->logger = new Logger($this->config->name ?? 'SLIMAPP');
+        $this->logger = new Logger($this->config->get('name') ?? 'SLIMAPP');
 
         // read handlers from the config
         // - either an array or comma-separated string may be given
-        $handlers = (is_array($this->config->handlers ?? []))
-            ? $this->config->handlers ?? []
-            : array_map('trim', explode(',', $this->config->handlers));
+        $handlers = (is_array($this->config->get('handlers') ?? []))
+            ? $this->config->get('handlers') ?? []
+            : array_map('trim', explode(',', $this->config->get('handlers')));
 
         // create each handler and set its params based on the config
         foreach($handlers as $handler) {
@@ -39,20 +39,22 @@ class LoggingService extends AbstractService
                     $h = new NullHandler(); 
                     break;
                 case 'file': 
-                    if (!$this->config->file) throw new \RuntimeException('Configuration is required for '.static::class.' (file handler)');
+                    if (!$this->config->get('file')) throw new \RuntimeException('Configuration is required for '.static::class.' (file handler)');
                     $h = new StreamHandler(
-                        $this->config->file->path, 
-                        level:$this->config->mail->level ?? 'error'
+                        $this->config->get('file.path'),
+                        level:$this->config->get('file.level') ?? 'error'
                     ); 
                     break;
                 case 'mail': 
-                    if (!$this->config->mail) throw new \RuntimeException('Configuration is required for '.static::class.' (mail handler)');
+                    if (!$this->config->get('mail')) throw new \RuntimeException('Configuration is required for '.static::class.' (mail handler)');
                     $h = new NativeMailerHandler(
-                        to:$this->config->mail->to, subject:$this->config->mail->subject, 
-                        from:$this->config->mail->from, 
-                        level:$this->config->mail->level ?? 'error'
+                        to:$this->config->get('mail.to'), subject:$this->config->get('mail.subject'),
+                        from:$this->config->get('mail.from'),
+                        level:$this->config->get('mail.level') ?? 'error'
                     );
                     break;
+                default:
+                    throw new \RuntimeException("Unsupported log handler: $handler");
             }
             // assign the handler to the logger
             $this->logger->pushHandler($h);
@@ -61,6 +63,7 @@ class LoggingService extends AbstractService
 
 
     public function log($level, string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write one log record with bounded request and exception context.
     {
         if (isset($e)) {
             $context['exception_class'] = $e::class;
@@ -75,7 +78,11 @@ class LoggingService extends AbstractService
         $context['client_request_uri'] = $_SERVER['REQUEST_URI'] ?? '';
 
         if ($include_post_request_data) {
-            $context['post_data'] = ($_SERVER['CONTENT_LENGTH']??0 < 1000) ? file_get_contents('php://input') : '(data too big)';
+            // cap reads even when Content-Length is absent or untrusted
+            $post_data = file_get_contents('php://input', FALSE, NULL, 0, 1001);
+            $context['post_data'] = is_string($post_data) && strlen($post_data) <= 1000
+                ? $post_data
+                : '(data too big)';
         }
         
         $this->logger->log($level, $message, $context);
@@ -83,39 +90,45 @@ class LoggingService extends AbstractService
 
 
     public function debug(string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write a debug record with optional exception and request context.
     {
-        $this->log(\Monolog\Level::Debug, $message, $context, $e);
+        $this->log(\Monolog\Level::Debug, $message, $context, $e, $include_post_request_data);
     }
 
 
     public function info(string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write an informational record with optional exception and request context.
     {
-        $this->log(\Monolog\Level::Info, $message, $context, $e);
+        $this->log(\Monolog\Level::Info, $message, $context, $e, $include_post_request_data);
     }
 
 
     public function notice(string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write a notice record with optional exception and request context.
     {
-        $this->log(\Monolog\Level::Notice, $message, $context, $e);
+        $this->log(\Monolog\Level::Notice, $message, $context, $e, $include_post_request_data);
     }
 
 
     public function warning(string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write a warning record with optional exception and request context.
     {
-        $this->log(\Monolog\Level::Warning, $message, $context, $e);
+        $this->log(\Monolog\Level::Warning, $message, $context, $e, $include_post_request_data);
     }
 
 
     public function error(string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write an error record with optional exception and request context.
     {
-        $this->log(\Monolog\Level::Error, $message, $context, $e);
+        $this->log(\Monolog\Level::Error, $message, $context, $e, $include_post_request_data);
     }
 
+
     public function critical(string|\Stringable $message, array $context = [], ?\Throwable $e = NULL, bool $include_post_request_data=FALSE): void
+    // Write a critical record with optional exception and request context.
     {
-        $this->log(\Monolog\Level::Critical, $message, $context, $e);
+        $this->log(\Monolog\Level::Critical, $message, $context, $e, $include_post_request_data);
     }
 
 
 }
-

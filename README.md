@@ -21,6 +21,8 @@ This boilerplate helps with quickly setting up a ready-to-use application and in
 **Content:**
 - [Installation and setup](#installation-and-basic-web-application-setup)
 - [Application components](#application-components)
+- [Testing](docs/testing.md)
+- [Security contracts and review](docs/security.md)
 
 
 ## Installation and basic web application setup
@@ -169,8 +171,9 @@ class MyController extends AbstractController
 {
     public function webpage(Request $request, Response $response, array $args): Response 
     {
-        $option1 = $this->config->application->option1 ?? FALSE;
-        $option2 = $this->config->custom_section->option2 ?? FALSE;
+        // two alternatives:
+        $option1 = $this->config->get('application.option1') ?? FALSE;
+        $option2 = $this->config->get('application.option2', FALSE);
     }
 }
 ```
@@ -332,4 +335,3 @@ subject: "Log Report %channel%:%level_name% - %message%"
 ## Licence
 
 This project is released under MIT licence.
-

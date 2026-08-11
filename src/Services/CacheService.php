@@ -15,14 +15,14 @@ class CacheService extends AbstractService
 
     public function initialize() 
     {
-        if (empty($this->config->namespace)) throw new \RuntimeException("Empty namespace in ".static::class);
+        if (empty($this->config->get('namespace'))) throw new \RuntimeException("Empty namespace in ".static::class);
 
-        $this->namespace = str_ends_with($this->config->namespace,'/') ? $this->config->namespace : $this->config->namespace.'/';
+        $this->namespace = str_ends_with($this->config->get('namespace'),'/') ? $this->config->get('namespace') : $this->config->get('namespace').'/';
 
         if (!self::$memcached) {
             self::$memcached = new \Memcached();
-            $res = self::$memcached->addServer($this->config->memcached_host ?? 'localhost', $this->config->memcached_port ?? 11211);
-            if (!$res) throw new \RuntimeException("Cannot use memcached service for server {$this->config->memcached_host}");
+            $res = self::$memcached->addServer($this->config->get('memcached_host') ?? 'localhost', $this->config->get('memcached_port') ?? 11211);
+            if (!$res) throw new \RuntimeException("Cannot use memcached service for server {$this->config->get('memcached_host')}:{$this->config->get('memcached_port')}");
         }
     }
 
@@ -57,8 +57,9 @@ class CacheService extends AbstractService
 
 
     public function get(string $key, &$value): bool
+    // Read a namespaced cache value and distinguish a hit from a missing key.
     {
-        if (!self::$memcached) throw \Exception("SlimApp\Services\CacheService has been used without configuration");
+        if (!self::$memcached) throw new \Exception("SlimApp\Services\CacheService has been used without configuration");
 
         $value = self::$memcached->get($this->namespace . $key);
         $result = $this->check_result_code([MEMCACHED_SUCCESS,MEMCACHED_NOTFOUND]);

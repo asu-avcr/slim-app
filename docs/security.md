@@ -1,0 +1,108 @@
+# Security contracts and source review
+
+## Scope
+
+This document records the security-relevant public behavior and the review of PHP files
+under `src/` completed on 2026-08-11. Files whose basename begins with `x-` were explicitly
+excluded. The review covered authorization and session transport, login processing,
+configuration, JSON handling, logging, mail, LDAP, database/cache integration, utility
+cryptography, PHP 8.2 syntax, and dependency advisories.
+
+Slim middleware ordering and request/response behavior follow the
+[Slim 4 middleware documentation](https://www.slimframework.com/docs/v4/concepts/middleware.html).
+
+## Implemented requirements
+
+### Session transport
+
+- `CookieSessionMiddleware` reads `ServerRequestInterface::getCookieParams()` and writes the
+  refreshed token to the returned PSR-7 response. It never reads `$_COOKIE` or calls
+  `setcookie()`.
+- Session cookies are host-only because no `Domain` attribute is emitted. They always use
+  `Path=/`, `Secure`, `HttpOnly`, and `SameSite=Strict`. Cookie names that are not valid HTTP
+  tokens are rejected with `InvalidArgumentException` during middleware construction.
+- `HttpAuthSessionMiddleware` accepts zero or one `Authorization` field value. Multiple field
+  values produce HTTP 400 rather than being treated as a server failure.
+- New `MemcachedSession` identifiers contain 256 bits of input from `random_bytes()`, encoded
+  as 64 lowercase hexadecimal characters. Previously issued identifiers remain readable
+  until their Memcached entries expire.
+- JWT Bearer scheme matching is case-insensitive. JWT signatures and configured algorithms
+  are still verified by `firebase/php-jwt`.
+
+### Input, configuration, and output
+
+- JSON request parsing accepts `application/json` and structured `+json` media types. Prefix
+  lookalikes such as `application/jsonp` are not parsed.
+- Controller JSON responses use `application/json` and throw `JsonException` if a value
+  cannot be encoded; they do not emit a silently empty body.
+- Full application configuration is validated against the shared schema and, when supplied,
+  the application schema. Service subsections are then validated against their service
+  schemas. Invalid YAML roots and unreadable schema files fail before service side effects.
+- LDAP connections accept only `ldap` and `ldaps` URIs with a host. Empty bind passwords are
+  rejected before calling LDAP, including when assertions are disabled.
+- Mail configuration is validated before delivery. PHPMailer exceptions are enabled so
+  validation and transport failures are observable to callers.
+
+### Secret handling and logs
+
+- Login error logs omit passwords, encrypted login tokens, TOTP codes, and TOTP secrets.
+  User data passed to the TOTP template has its `totp_secret` field removed.
+- Request-body logging remains explicit through `include_post_request_data: TRUE` and reads at
+  most 1001 bytes. Bodies longer than 1000 bytes are represented as `(data too big)`.
+  Callers must not enable this option for routes carrying credentials, tokens, or sensitive
+  personal data.
+
+## Compatibility
+
+Production code and dependency constraints target PHP 8.2 or newer. The test dependency is
+PHPUnit 11.5. A PHP 8.2 grammar parse is part of the review evidence, but the complete suite
+must also run on a real PHP 8.2 runtime in CI.
+
+## Open security decisions requiring approval
+
+These items were not changed because each affects architecture, authorization policy, token
+format, or a public extension contract.
+
+1. **High — two-stage login challenge:** `SlimApp\Utils\encrypt()` uses unauthenticated AES-128-CBC,
+   and `AbstractLoginController` places the user's password in the client-held encrypted
+   `login_token` without an expiry or one-time-use guarantee. The preferred replacement is a
+   random, short-lived, one-time challenge stored server-side; an AEAD token with explicit
+   issued/expiry claims is the stateless alternative. Either invalidates or migrates the
+   current token format.
+2. **High — IP allow-list trust boundary:** `IPRangeMiddleware` automatically allows a request
+   when `SERVER_ADDR === REMOTE_ADDR`. A local reverse proxy can make that true for every
+   external client. Removing the implicit allowance and adding an explicit trusted-proxy
+   policy changes deployment authorization behavior. Hostname and `*` allow-list entries also
+   need a policy decision because DNS changes and wildcards weaken a static network boundary.
+   The current hostname-detection expression does not match ordinary DNS names; repairing it
+   would activate that currently fail-closed authorization path. Denials also return 401 where
+   HTTP semantics normally call for 403.
+3. **High — non-2FA login completion:** successful password authentication redirects without
+   calling `session_start()` when `LOGIN_USE_2FA` is false. Fixing this requires changing the
+   abstract session-start contract, which currently requires a non-null `TOTP` object.
+4. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
+   application middleware. Because Slim executes middleware last-in, first-out, exceptions
+   raised by later middleware can sit outside the error handler. Reordering initialization is
+   an application lifecycle change.
+5. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
+   `HTTP_HOST`. A configured canonical base URL is needed to eliminate Host-header poisoning;
+   adding that required configuration changes consumers.
+6. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
+   or public instance property. Classes without a restrictive JSON schema can therefore expose
+   unintended writable state. An explicit writable-property contract would change subclasses.
+7. **Medium — login throttling:** the get-then-set attempt counter is not atomic, and a valid
+   password resets it before TOTP succeeds. Correct throttling needs an atomic cache operation
+   and a decision about password-stage and TOTP-stage keys.
+8. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
+   undeclared `StringTemplate\SprintfEngine` dependency is absent, so the method cannot render
+   templates in a normal installation. `HttpAuthSessionMiddleware` also has no response
+   transport for a newly created JWT. Defining template syntax/dependency policy and JWT
+   response semantics are public API decisions.
+9. **Low — JWT dependency advisory:** the locked `firebase/php-jwt` 6.x line is affected by
+   CVE-2025-45769/GHSA-2x45-7fc3-mxwq. Composer reports low severity. Version 7 is outside the
+   current `^6` constraint, so upgrading requires explicit major-version approval and focused
+   JWT compatibility tests.
+
+Database SSL trust roots, LDAP certificate verification, Memcached network isolation, and
+mail transport trust remain deployment responsibilities. External-service integration tests
+are not currently implemented; see `docs/testing.md`.

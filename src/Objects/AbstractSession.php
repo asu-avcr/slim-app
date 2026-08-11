@@ -2,7 +2,6 @@
 
 namespace SlimApp\Objects;
 
-use Opis\JsonSchema\Validator;
 use Opis\JsonSchema\Errors\ErrorFormatter;
 use SlimApp\Services\ConfigService;
 
@@ -21,14 +20,20 @@ abstract class AbstractSession
     protected ?array $value = NULL;             // session data
 
     final public function __construct(?string $session_token, ConfigService $config)
+    // Validate common settings and load optional transported session content.
     {
         if (static::USE_CONFIGURAION) {
             if (!$config) throw new \RuntimeException('Configuration is required for '.static::class);
             $this->validate_config($config);
         }
 
-        $this->refresh = $config->application->session->autorefresh ?? static::DEFAULT_SESSION_AUTOREFRESH;
-        $this->ttl     = $config->application->session->ttl ?? static::DEFAULT_SESSION_TTL;
+        $refresh = $config->get('application.session.autorefresh') ?? static::DEFAULT_SESSION_AUTOREFRESH;
+        $ttl = $config->get('application.session.ttl') ?? static::DEFAULT_SESSION_TTL;
+        if (!is_bool($refresh)) throw new \RuntimeException('Invalid session autorefresh configuration.');
+        if (!is_int($ttl) || $ttl <= 0) throw new \RuntimeException('Invalid session TTL configuration.');
+
+        $this->refresh = $refresh;
+        $this->ttl = $ttl;
 
         $this->initialize($session_token, $config);
 
@@ -39,18 +44,17 @@ abstract class AbstractSession
     protected abstract function initialize(?string $session_token, ConfigService $config);
 
 
-    protected function validate_config(object $config)
+    protected function validate_config(ConfigService $config): void
+    // Validate session configuration through the shared configuration service.
     {
         $schema_path = realpath(__DIR__ . '/../../' . static::CONFIG_SCHEMA);
         if (!static::CONFIG_SCHEMA) throw new \RuntimeException('Configuration schema for '.static::class.' is not given.');
         if (!$schema_path || !is_file($schema_path)) throw new \RuntimeException('Configuration schema for '.static::class.' is missing.');
 
-        $validator = new Validator();
-
         // validate configuration data against schema
-        $validation_result = $validator->validate(
-            $config, file_get_contents($schema_path)
-        );
+        $schema_json = file_get_contents($schema_path);
+        if ($schema_json === FALSE) throw new \RuntimeException('Configuration schema for '.static::class.' cannot be read.');
+        $validation_result = $config->validate($schema_json);
         if (!$validation_result->isValid()) {
             throw new \RuntimeException('Invalid config for '.static::class.': '.implode(';',(new ErrorFormatter())->formatFlat($validation_result->error())));
         }
@@ -103,4 +107,3 @@ abstract class AbstractSession
     }
     
 }
-

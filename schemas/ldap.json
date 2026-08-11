@@ -9,13 +9,16 @@
             "format": "uri"
         },
         "timeout": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
         },
         "base_dn": {
             "type": "string"
         },
         "filter_login": {
-            "type": "string"
+            "type": "string",
+            "pattern": "%s"
         },
         "field_mapping": {
             "type": "object",
@@ -23,4 +26,3 @@
         }
     }
 }
-

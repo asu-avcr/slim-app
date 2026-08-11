@@ -6,12 +6,12 @@ use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Slim\Views\Twig;
-use Opis\JsonSchema\{Validator,ValidationResult,Errors\ErrorFormatter};
+use Opis\JsonSchema\{Validator,Errors\ErrorFormatter};
 use Firebase\JWT\JWT;
-use Firebase\JWT\Key;
 
 
 
+#[\AllowDynamicProperties]
 abstract class AbstractController
 // Abstract page controller object.
 {
@@ -102,11 +102,14 @@ abstract class AbstractController
     {
         $schema_file = realpath($schema_file);
         if (!$schema_file || !is_file($schema_file)) throw new \RuntimeException("Schema file $schema_file not found.");
-        assert((bool)($data instanceof \stdClass), 'data shall be provided as PHP objects');
+        if (!$data instanceof \stdClass) throw new \InvalidArgumentException('data shall be provided as a stdClass object');
+
+        $schema_json = file_get_contents($schema_file);
+        if ($schema_json === FALSE) throw new \RuntimeException("Schema file $schema_file cannot be read.");
 
         $validator = new Validator();
         $validation_result = $validator->validate(
-            $data, file_get_contents($schema_file)
+            $data, $schema_json
         );
 
         if (!$validation_result->isValid()) {
@@ -135,7 +138,7 @@ abstract class AbstractController
     protected function response_json(ResponseInterface $response, array $data): ResponseInterface
     // Respond with JSON data.
     {
-        $response->getBody()->write(json_encode($data));
+        $response->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));
         return $response
             ->withHeader('Content-Type', 'application/json')
             ->withStatus(200);
@@ -161,11 +164,11 @@ abstract class AbstractController
         if ($details) $data['details'] = $details;
 
         $response->getBody()->write(
-            json_encode($data)
+            json_encode($data, JSON_THROW_ON_ERROR)
         );
 
         return $response
-            ->withHeader('Content-Type', 'aplication/json')
+            ->withHeader('Content-Type', 'application/json')
             ->withStatus(400);
     }
 
@@ -212,14 +215,14 @@ abstract class AbstractController
     {
         if ($view) {
             $view->render($response, 'http-errors/http-500-server-error.twig.html', [
-                'debug' => $this->config->application->debug ?? FALSE,
+                'debug' => $this->config->debug,
                 'error' => $e->getMessage(),
                 'file'  => $e->getFile(),
                 'line'  => $e->getLine(),
                 'trace' => $e->getTraceAsString(),
             ]);
         } else {
-            $debug_info = "\n\n" . ($this->config->application->debug??FALSE ? $e->getMessage() . "\n\n" . $e->getTraceAsString() : NULL);
+            $debug_info = "\n\n" . ($this->config->debug ? $e->getMessage() . "\n\n" . $e->getTraceAsString() : NULL);
             $response->getBody()->write('Internal Application Error' . $debug_info);
         }
         return $response->withStatus(500);

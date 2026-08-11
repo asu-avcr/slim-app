@@ -8,9 +8,7 @@ use Psr\Http\Message\ResponseFactoryInterface as ResponseFactory;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
 use Psr\Http\Server\MiddlewareInterface;
-use Slim\Exception\HttpUnauthorizedException;
 use Slim\Exception\HttpBadRequestException;
-use SlimApp\Services\ConfigService;
 use SlimApp\Objects\AbstractSession;
 
 
@@ -19,7 +17,7 @@ abstract class AbstractSessionMiddleware implements MiddlewareInterface
 {
     const REQUEST_SESSION_ATTRIBUTE = 'session';
 
-    protected object $container;
+    protected ContainerInterface $container;
     protected ResponseFactory $responseFactory;
     protected string $session_object_class;
     protected array $ignored_paths = [];
@@ -30,11 +28,24 @@ abstract class AbstractSessionMiddleware implements MiddlewareInterface
     //   $ignored_paths - list of route paths that shall be ignored by the middleware processing
     //   $other_params - any other parameters needed by descendants
     {
-        $this->container = $app->getContainer();
+        $container = $app->getContainer();
+        if (!$container) {
+            throw new \InvalidArgumentException('session middleware requires an application container');
+        }
+        if (!is_a($session_object_class, AbstractSession::class, TRUE)) {
+            throw new \InvalidArgumentException('invalid session class');
+        }
+
+        $this->container = $container;
         $this->responseFactory = $app->getResponseFactory();
         $this->session_object_class = $session_object_class;
         $this->ignored_paths = array_map('strtolower', $ignored_paths);
-        foreach ($other_params as $key=>$arg) $this->{$key} = $arg;
+        foreach ($other_params as $key=>$arg) {
+            if (!property_exists($this, $key)) {
+                throw new \InvalidArgumentException("unknown session middleware option: $key");
+            }
+            $this->{$key} = $arg;
+        }
     }
 
 
@@ -67,7 +78,9 @@ abstract class AbstractSessionMiddleware implements MiddlewareInterface
                 throw new HttpBadRequestException($request, 'invalid session token');
             }
 
-            assert($session instanceof AbstractSession, 'invalid session class');
+            if (!$session instanceof AbstractSession) {
+                throw new \RuntimeException('invalid session class');
+            }
 
             // validate the session 
             // - if OK (or if the path shall be ignored), pass the request processing to the next handler

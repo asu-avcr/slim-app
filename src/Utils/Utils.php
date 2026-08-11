@@ -3,37 +3,34 @@
 namespace SlimApp\Utils;
 
 
-function json_array_to_object(array $array) 
+function json_array_to_object(array $input, bool $topLevel=true): \stdClass|array
 // Recursively convert json data from array representation to object (stdClass) representation.
 {
-    $resultObj = new \stdClass;
-    $resultArr = array();
-    $hasIntKeys = false;
-    $hasStrKeys = false;
-    foreach ($array as $k => $v) {
-        if (!$hasIntKeys) {
-            $hasIntKeys = is_int($k);
-        }
-        if (!$hasStrKeys) {
-            $hasStrKeys = is_string($k);
-        }
-        if ($hasIntKeys && $hasStrKeys) {
-            $e = new \Exception('json_array_to_object: both integer and string keys are present');
-            $e->vars = ['level' => $array];
-            throw $e;
-        }
-        if ($hasStrKeys) {
-            $resultObj->{$k} = is_array($v) ? json_array_to_object($v) : $v;
-        } else {
-            $resultArr[$k] = is_array( $v ) ? json_array_to_object($v) : $v;
-        }
-    }
-    return ($hasStrKeys) ? $resultObj : $resultArr;
-} 
+    if (!$topLevel && array_is_list($input)) {
+        $result = [];
 
+        foreach ($input as $key => $value) {
+            $result[$key] = is_array($value)
+                ? json_array_to_object($value, false)
+                : $value;
+        }
+
+        return $result;
+    }
+
+    $result = new \stdClass();
+
+    foreach ($input as $key => $value) {
+        $result->{$key} = is_array($value)
+            ? json_array_to_object($value, false)
+            : $value;
+    }
+
+    return $result;
+}
 
 function urlsafe_b64encode(string $string) 
-// URL-safe base64 string encoding compatible with python base64's urlsafe methods
+// Encode with the legacy URL-compatible `_` and `$` alphabet.
 // https://www.php.net/manual/en/function.base64-encode.php#63543
 {
     $data = base64_encode($string);
@@ -41,23 +38,23 @@ function urlsafe_b64encode(string $string)
     return $data;
 }
 
-function urlsafe_b64decode(string $string) 
-// URL-safe base64 string decoding compatible with python base64's urlsafe methods
+function urlsafe_b64decode(string $string): string|false
+// Decode the legacy URL-compatible `_` and `$` alphabet.
 // https://www.php.net/manual/en/function.base64-encode.php#63543
 {
     $data = str_replace(array('_','$'),array('+','/'),$string);
     $mod4 = strlen($data) % 4;
     if ($mod4) $data .= substr('====', $mod4);
-    return base64_decode($data);
+    return base64_decode($data, TRUE);
 }
 
 
-function encrypt(string $data, string $key) 
+function encrypt(string $data, string $key): string
 // encrypts $data to an URL-compatible string representation
 // https://stackoverflow.com/questions/9262109/simplest-two-way-encryption-using-php
 {
     $iv_size = openssl_cipher_iv_length('aes-128-cbc');
-    $iv = openssl_random_pseudo_bytes($iv_size);
+    $iv = random_bytes($iv_size);
     
     if (mb_strlen($key,'8bit') < $iv_size) {
         $key = str_pad($key, $iv_size);
@@ -65,26 +62,29 @@ function encrypt(string $data, string $key)
         $key = mb_substr($key, 0, $iv_size, '8bit');
     }
     
-    //TODO: and safe crypto implemantation with consistency self-check for both encrypt and decrypt should be used, see link above
+    // the legacy format is not authenticated; migration requires a token-format decision
     
     $ciphertext = openssl_encrypt(
         $data, 
         'aes-128-cbc', $key,
         OPENSSL_RAW_DATA, $iv
     );
+    if ($ciphertext === FALSE) {
+        throw new \RuntimeException('cannot encrypt data');
+    }
 
     return urlsafe_b64encode($iv.$ciphertext);
 }
 
 
-function decrypt(string $string, string $key) 
-// encrypts $data to an URL-compatible string representation
+function decrypt(string $string, string $key): string
+// Decrypt data produced by encrypt().
 // https://stackoverflow.com/questions/9262109/simplest-two-way-encryption-using-php
 {
-    $data = urlsafe_b64decode($string, true);
-    if ($data === FALSE) throw new Exception('invalid data');
+    $data = urlsafe_b64decode($string);
+    if ($data === FALSE) throw new \Exception('invalid data');
 
-    //TODO: and safe crypto implemantation with consistency self-check for both encrypt and decrypt should be used, see link above
+    // the legacy format is not authenticated; migration requires a token-format decision
 
     $iv_size = openssl_cipher_iv_length('aes-128-cbc');
     $iv = mb_substr($data, 0, $iv_size, '8bit');
@@ -106,19 +106,23 @@ function decrypt(string $string, string $key)
 }
 
 
-function json_encrypt(array $data, string $key) 
+function json_encrypt(array $data, string $key): string
 // encrypts $data to an URL-compatible string representation
 // https://stackoverflow.com/questions/9262109/simplest-two-way-encryption-using-php
 {
-    if (!is_array($data)) throw new Exception('invalid data');
-    return encrypt(json_encode($data, JSON_NUMERIC_CHECK+JSON_UNESCAPED_UNICODE), $key);
+    return encrypt(json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $key);
 }
 
 
-function json_decrypt(string $string, string $key) 
+function json_decrypt(string $string, string $key): array
 // decrypts $string into JSON data
 {
-    return json_decode(decrypt($string, $key), TRUE);
+    $data = json_decode(decrypt($string, $key), TRUE, flags: JSON_THROW_ON_ERROR);
+    if (!is_array($data)) {
+        throw new \Exception('invalid data');
+    }
+
+    return $data;
 }
 
 
@@ -187,4 +191,4 @@ function base32_encode(string $string): string
         $out .= $BASE32_TABLE[$v & 31];    
     }
     return strtoupper($out);
- }
+}

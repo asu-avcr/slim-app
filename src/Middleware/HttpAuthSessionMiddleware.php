@@ -13,10 +13,13 @@ class HttpAuthSessionMiddleware extends AbstractSessionMiddleware
 // Session middleware that uses HTTP Authorization header for storing session data.
 {
     protected function get_session_content(Request $request): string|null
-    // Get the content from the cookie.
+    // Get one Authorization header value from the request.
     {
         $auth = $request->getHeader('Authorization'); // should return array
-        if (!is_array($auth) || (count($auth) > 1)) return new HttpBadRequestException($request, 'invalid auth header');
+        if (count($auth) > 1) {
+            throw new HttpBadRequestException($request, 'invalid auth header');
+        }
+
         return (count($auth) == 1) ? $auth[0] : NULL;
     }
 

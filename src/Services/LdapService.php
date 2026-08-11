@@ -2,18 +2,6 @@
 
 namespace SlimApp\Services;
 
-
-class LDAPErrorException extends \Exception {
-    public function __construct(string $message, ?array $params=NULL, bool $soft=FALSE, int $code=0, Throwable $previous=null) {
-        if (!empty($params)) $message .= "(".json_encode($params).")";
-        parent::__construct($message, $code, $previous);
-        $this->soft = $soft;
-        // log any non-soft LDAP error
-        //if (!$this->soft) \ASIS\log_exception($this);
-    }
-}
-
-
 class LdapService extends AbstractService
 // DatabaseService connects to a backing database (supports MySql trough mysqli driver) and
 // provides methis to store/retrieve information about orders, payments etc.
@@ -27,6 +15,7 @@ class LdapService extends AbstractService
     const ERR_LDAP_AMBIGUOUS_SEARCH = 'ldap_ambiguous_search';
     const ERR_LDAP_INVALID_CREDENTIALS = 'ldap_invalid_credentials';
     const ERR_LDAP_INVALID_FIELD    = 'ldap_invalid_field';
+    const ERR_LDAP_UPDATE_FAILED    = 'ldap_update_failed';
 
     // protected int $last_ldap_errno = 0;
     // protected string $last_ldap_error = '';
@@ -68,15 +57,22 @@ class LdapService extends AbstractService
 
 
     protected function ldap_connect(): \LDAP\Connection|null
+    // Connect to one configured LDAP or LDAPS endpoint.
     {
         $ldap_conn = NULL;
-        $timeout = $this->config->timeout ?? 5;
+        $timeout = $this->config->get('timeout') ?? 5;
 
         // parse URI to components
-        $uri = parse_url($this->config->server_uri);
+        $uri = parse_url($this->config->get('server_uri'));
+        if (!is_array($uri) || !isset($uri['host'])) {
+            throw new LDAPErrorException(self::ERR_LDAP_INVALID_URI, soft:FALSE);
+        }
         $ldap_scheme = $uri['scheme'] ?? 'ldaps';
+        if (!in_array($ldap_scheme, ['ldap', 'ldaps'], TRUE)) {
+            throw new LDAPErrorException(self::ERR_LDAP_INVALID_URI, soft:FALSE);
+        }
         $ldap_host   = $uri['host'];
-        $ldap_port   = $uri['port'] ?? 636;
+        $ldap_port   = $uri['port'] ?? ($ldap_scheme === 'ldaps' ? 636 : 389);
 
         // iterate over all host IP addresses
         if ($this->ldap_host_ping($ldap_host, $ldap_port, $timeout)) {
@@ -101,9 +97,8 @@ class LdapService extends AbstractService
 
 
     protected function ldap_search(\LDAP\Connection $ldap_conn, string $base_dn, string $filter): array
+    // Run one bounded LDAP subtree search and normalize its entries.
     {
-        assert($ldap_conn, 'ldap: no connection');
-
         // perform a single-level search on the given base_dn
         $search_result = @ldap_search($ldap_conn, $base_dn, $filter, timelimit:10);
         if (!$search_result) throw new LDAPErrorException(self::ERR_LDAP_INVALID_SEARCH, soft:FALSE, code:ldap_errno($ldap_conn));
@@ -121,9 +116,14 @@ class LdapService extends AbstractService
 
 
     protected function ldap_bind(\LDAP\Connection $ldap_conn, string $dn, string $password, bool $throw=FALSE): bool
+    // Bind with non-empty credentials and optionally convert rejection to an exception.
     {
-        assert($ldap_conn, 'ldap: no connection');
-        assert(!empty($password), 'ldap: no password');
+        if ($password === '') {
+            if ($throw) {
+                throw new LDAPErrorException(self::ERR_LDAP_INVALID_CREDENTIALS, soft:FALSE);
+            }
+            return FALSE;
+        }
 
         $res = @ldap_bind($ldap_conn, $dn, $password);
 
@@ -134,13 +134,12 @@ class LdapService extends AbstractService
 
 
     protected function ldap_search_login(\LDAP\Connection $ldap_conn, string $login): array|false
+    // Find at most one directory entry for an escaped login value.
     {
-        assert($ldap_conn, 'ldap: no connection');
-
         $login = trim(strtolower($login));
-        $filter = str_replace('%s', ldap_escape($login,flags:LDAP_ESCAPE_FILTER), $this->config->filter_login);
+        $filter = str_replace('%s', ldap_escape($login,flags:LDAP_ESCAPE_FILTER), $this->config->get('filter_login'));
 
-        $entries = $this->ldap_search($ldap_conn, $this->config->base_dn, $filter);
+        $entries = $this->ldap_search($ldap_conn, $this->config->get('base_dn'), $filter);
 
         // more then one result is a problem
         if (count($entries) > 1) {
@@ -153,9 +152,8 @@ class LdapService extends AbstractService
 
 
     protected function ldap_modify(\LDAP\Connection $ldap_conn, string $dn, array $entry): array
+    // Update one exact directory entry and return its refreshed projection.
     {
-        assert($ldap_conn, 'ldap: no connection');
-
         // verify that $dn matches exactly a single ldap entry
         $entries = $this->ldap_search($ldap_conn, $dn, '(objectClass=*)');
         if (!$entries || (count($entries) != 1)) {
@@ -196,7 +194,7 @@ class LdapService extends AbstractService
         }
 
         // make field name mapping 
-        foreach ($this->config->field_mapping??[] as $name=>$ldap_field) {
+        foreach ($this->config->get('field_mapping')??[] as $name=>$ldap_field) {
             $result[$name] = $ldap_entry[$ldap_field][0] ?? NULL;
         }
 
@@ -256,6 +254,7 @@ class LdapService extends AbstractService
 
 
     public function user_info(string $user_dn, #[\SensitiveParameter] ?string $password=NULL) : array|false
+    // Read one directory entry after an optional credential bind.
     {
         if (empty($user_dn)) return FALSE;
 
@@ -273,7 +272,7 @@ class LdapService extends AbstractService
 
             $entries = $this->ldap_search($ldap_conn, $user_dn, '(objectClass=*)');
             if (!$entries || (count($entries) > 1)) {
-                throw new LDAPErrorException(self::ERR_LDAP_INVALID_SEARCH, ['dn'=>$dn], soft:FALSE, code:ldap_errno($ldap_conn));
+                throw new LDAPErrorException(self::ERR_LDAP_INVALID_SEARCH, ['dn'=>$user_dn], soft:FALSE, code:ldap_errno($ldap_conn));
             }
 
             // return updated entry

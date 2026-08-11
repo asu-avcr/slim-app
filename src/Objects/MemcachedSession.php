@@ -16,20 +16,37 @@ class MemcachedSession extends AbstractSession
 
 
     protected function initialize(?string $session_token, ConfigService $config)
+    // Configure the Memcached endpoint and isolated session namespace.
     {
-        $this->memcached = new \Memcached();
-        $this->memcached->addServer(
-            $config->cache->memcached_host, 
-            $config->cache->memcached_port
-        );
+        $namespace = $config->get('cache.namespace');
+        if (!is_string($namespace) || $namespace === '') {
+            throw new \RuntimeException('Missing configuration option: cache.namespace');
+        }
+        $host = $config->get('cache.memcached_host') ?? 'localhost';
+        $port = $config->get('cache.memcached_port') ?? 11211;
+        if (!is_string($host) || $host === '') {
+            throw new \RuntimeException('Invalid configuration option: cache.memcached_host');
+        }
+        if (!is_int($port) || $port < 1 || $port > 65535) {
+            throw new \RuntimeException('Invalid configuration option: cache.memcached_port');
+        }
 
-        $this->namespace = $config->cache->namespace . '/' . 'session';
+        $this->memcached = new \Memcached();
+        if (!$this->memcached->addServer(
+            $host,
+            $port
+        )) {
+            throw new \RuntimeException('Cannot configure Memcached session server.');
+        }
+
+        $this->namespace = $namespace . '/session';
     }
 
 
-    protected function create_token(mixed $value): string
+    protected function create_token(array $value): string
+    // Create a cryptographically unpredictable session identifier.
     {
-        return uniqid(more_entropy:TRUE);
+        return bin2hex(random_bytes(32));
     }
 
 
@@ -61,5 +78,3 @@ class MemcachedSession extends AbstractSession
 
 
 }
-
-

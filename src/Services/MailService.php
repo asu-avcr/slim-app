@@ -3,16 +3,35 @@
 namespace SlimApp\Services;
 
 use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception;
+use Opis\JsonSchema\Errors\ErrorFormatter;
 
 class MailService
 // MailService provides SMTP cpmmunication and delivering of emails.
 {
-    protected ?object $mail_conf;
+    const CONFIG_SCHEMA = 'schemas/mail.json';
 
-    public function __construct(?object $mail_conf) 
+    protected ?ConfigService $mail_conf;
+
+
+    public function __construct(?ConfigService $mail_conf)
+    // Retain an isolated mail configuration subsection.
     {
         $this->mail_conf = $mail_conf;
+
+        if ($mail_conf) {
+            $schema_path = realpath(__DIR__ . '/../../' . static::CONFIG_SCHEMA);
+            if (!$schema_path) {
+                throw new \RuntimeException('Configuration schema for '.static::class.' is missing.');
+            }
+            $schema_json = file_get_contents($schema_path);
+            if ($schema_json === FALSE) {
+                throw new \RuntimeException('Configuration schema for '.static::class.' cannot be read.');
+            }
+            $result = $mail_conf->validate($schema_json);
+            if (!$result->isValid()) {
+                throw new \RuntimeException('Invalid config for '.static::class.': '.implode(';',(new ErrorFormatter())->formatFlat($result->error())));
+            }
+        }
     }
 
 
@@ -22,21 +41,23 @@ class MailService
     // In case of an array, each item is added as a recipient. ReplyTo must be an email or NULL.
     {
         if (!$this->mail_conf) {
-            throw \Exception("SlimApp\Services\MailService has been used without configuration");
+            throw new \RuntimeException("SlimApp\Services\MailService has been used without configuration");
         }
 
-        $email = new PHPMailer();
+        $email = new PHPMailer(TRUE);
         $email->CharSet = "UTF-8";
-        if ($this->mail_conf->transport == 'smtp') {
+        if ($this->mail_conf->get('transport') == 'smtp') {
             $email->isSMTP(); // send using SMTP
-            $email->Host       = $this->mail_conf->host;
-            $email->Port       = $this->mail_conf->port ?? 587;                                
-            $email->SMTPAuth   = boolval($this->mail_conf->smtp_auth ?? FALSE);
-            $email->Username   = $this->mail_conf->username;
-            $email->Password   = $this->mail_conf->password;
-            $email->SMTPSecure = $this->mail_conf->encryption ?? '';
+            $email->Host       = $this->mail_conf->get('host');
+            $email->Port       = $this->mail_conf->get('port') ?? 587;
+            $email->SMTPAuth   = boolval($this->mail_conf->get('smtp_auth') ?? FALSE);
+            $email->Username   = $this->mail_conf->get('username');
+            $email->Password   = $this->mail_conf->get('password');
+            $email->SMTPSecure = $this->mail_conf->get('encryption') ?? '';
+        } else {
+            $email->isSendmail();
         }
-        $email->setFrom($this->mail_conf->sender_email, $this->mail_conf->sender_name??'');
+        $email->setFrom($this->mail_conf->get('sender_email'), $this->mail_conf->get('sender_name') ?? '');
         $email->Subject= $subject;
         $email->Body = str_replace("\0", "", $body)."\n";    // remove null bytes
 
@@ -61,7 +82,12 @@ class MailService
 
 
     public function send_template(string $template, array $params, $to, $cc=NULL, $bcc=NULL, $replyto=NULL) 
+    // Render and send a StringTemplate message when the optional engine is available.
     {
+        if (!class_exists(\StringTemplate\SprintfEngine::class)) {
+            throw new \RuntimeException('send_template requires StringTemplate\\SprintfEngine');
+        }
+
         // separate headers and body
         list($headers, $body) = explode("\n\n", $template, 2);
         // parse header 'key: value' pairs (must be on a single line)
@@ -98,4 +124,3 @@ class MailService
     }
 
 }
-

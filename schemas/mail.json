@@ -1,60 +1,51 @@
 {
-    "$id": "https://github.com/asu-avcr/slim-app/schemas/database.json",
+    "$id": "https://github.com/asu-avcr/slim-app/schemas/mail.json",
     "type": "object",
     "additionalProperties": true,
-    "required": ["server_uri", "timeout", "base_dn", "filter_login", "field_mapping"],
+    "required": ["transport", "sender_email"],
     "properties": {
-        "type": "object",
-        "additionalProperties": true,
-        "required": ["transport","sender_email"],
-        "properties": {
-            "transport": {
-                "type": "string",
-                "enum": ["sendmail", "smtp"]
-            },
-            "sender_email": {
-                "type": "string",
-                "format": "email"
-            },
-            "sender_name": {
-                "type": "string",
-                "format": "email",
-                "default": ""
-            },
-            "host": {
-                "type": "string"
-            },
-            "port": {
-                "type": "number"
-            },
-            "encryption": {
-                "type": "string",
-                "enum": ["", "tls","ssl"],
-                "default": ""
-            },
-            "smtp_auth": {
-                "type": "boolean"
-            },
-            "username": {
-                "type": "string"
-            },
-            "password": {
-                "type": "string"
-            }
+        "transport": {
+            "type": "string",
+            "enum": ["sendmail", "smtp"]
         },
-        "anyOf": [
-            {
-                "properties": {
-                    "transport": { "const": "sendmail" }
-                },
-                "required": []
-            },
-            {
-                "properties": {
-                    "transport": { "const": "smtp" }
-                },
-                "required": ["host","port","smtp_auth","username","password"]
-            }
-        ]
+        "sender_email": {
+            "type": "string",
+            "format": "email"
+        },
+        "sender_name": {
+            "type": "string",
+            "default": ""
+        },
+        "host": {
+            "type": "string",
+            "minLength": 1
+        },
+        "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+        },
+        "encryption": {
+            "type": "string",
+            "enum": ["", "tls", "ssl"],
+            "default": ""
+        },
+        "smtp_auth": {
+            "type": "boolean"
+        },
+        "username": {
+            "type": "string"
+        },
+        "password": {
+            "type": "string"
+        }
+    },
+    "if": {
+        "properties": {
+            "transport": { "const": "smtp" }
+        }
+    },
+    "then": {
+        "required": ["host", "port", "smtp_auth", "username", "password"]
     }
 }

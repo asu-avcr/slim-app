@@ -8,7 +8,7 @@
             "type": "string",
             "default": "localhost"
         },
-        "memcached_post": {
+        "memcached_port": {
             "type": "integer",
             "default": 11211
         },

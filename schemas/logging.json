@@ -8,12 +8,20 @@
             "type": "string"
         },
         "handlers": {
-            "type": "array",
-            "items": {
-                "type": "string",
-                "enum": ["file", "mail","null"]
-            },
-            "default": "null"
+            "oneOf": [
+                {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "enum": ["file", "mail", "null"]
+                    }
+                },
+                {
+                    "type": "string",
+                    "pattern": "^(file|mail|null)(\\s*,\\s*(file|mail|null))*$"
+                }
+            ],
+            "default": ["null"]
         },
         "file": {
             "type": "object",

@@ -20,39 +20,42 @@ class JWTSession extends AbstractSession
 
 
     public function initialize(?string $session_token, ConfigService $config)
+    // Load and verify the JWT session settings needed for token processing.
     {
-        $this->jwt_secret_key = $config->application->session->jwt_secret_key ?? '';
-        $this->jwt_algorithm = $config->application->session->jwt_algorithm ?? static::DEFAULT_JWT_ALGORITHM;
-        if (!$this->jwt_secret_key) throw \RuntimeError('Missing configuration option: application->session->secret_key');
+        $this->jwt_secret_key = $config->get('application.session.jwt_secret_key') ?? '';
+        $this->jwt_algorithm  = $config->get('application.session.jwt_algorithm') ?? static::DEFAULT_JWT_ALGORITHM;
+        if (!$this->jwt_secret_key) throw new \RuntimeException('Missing configuration option: application.session.jwt_secret_key');
     }
 
 
-    protected function create_token(mixed $value): string|null
+    protected function create_token(array $value): string
+    // Encode new session content into a signed JWT.
     {
-        return NULL;
+        $content = array_merge($value, [
+            'iat' => time(),
+            'exp' => time() + $this->ttl,
+        ]);
+        return JWT::encode($content, $this->jwt_secret_key, $this->jwt_algorithm);
     }
 
 
     public function content_decode(string $session_token)
     // Obtain and decode the content of the session from the storage.
     {
-        list($auth_method, $auth_token) = explode(' ', $session_token);
+        // require one Bearer credential and reject malformed input before decoding
+        $auth_parts = preg_split('/\\s+/', trim($session_token), 2);
+        $auth_method = $auth_parts[0] ?? NULL;
+        $auth_token = $auth_parts[1] ?? NULL;
 
-        if (($auth_method != 'Bearer') || empty($auth_token)) {
-            throw new \Exception('invalid auth header');
-        }
-
-        list($headersB64, $payloadB64, $sig) = explode('.', $auth_token);
-        $payload = json_decode(base64_decode($payloadB64), true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
+        if (!is_string($auth_method) || strcasecmp($auth_method, 'Bearer') !== 0 || empty($auth_token)) {
             throw new \Exception('invalid auth header');
         }
 
         // decode $auth_token and check the signature
         try {
             // note: JWT::decode returns a PHP object (stdClass)
-            $this->token = NULL;
-            $this->value = (array)JWT::decode($auth_token, new Key($this->jwt_secret_key, $this->jwt_algorithm)); 
+            $this->token = $auth_token;
+            $this->value = (array)JWT::decode($auth_token, new Key($this->jwt_secret_key, $this->jwt_algorithm));
         } catch (\Exception $e) {
             throw new \Exception('invalid auth header');
         }
@@ -60,12 +63,9 @@ class JWTSession extends AbstractSession
 
 
     public function content_encode(): string
+    // Encode the current session value into a fresh signed JWT.
     {
-        $content = array_merge($this->value??[], [
-            'iat' => time(),
-            'exp' => time() + $this->ttl,
-        ]);
-        return JWT::encode($content, $this->jwt_secret_key, $this->jwt_algorithm);
+        return $this->create_token($this->value ?? []);
     }
 
 
@@ -76,5 +76,4 @@ class JWTSession extends AbstractSession
 
 
 }
-
 

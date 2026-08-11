@@ -32,7 +32,7 @@ class IPRangeMiddleware implements MiddlewareInterface
         try {
             // check the application key
             $config = $this->container->get('config');
-            $allowed_hosts = $config->application->allowed_hosts ?? [];
+            $allowed_hosts = $config->get('application.allowed_hosts') ?? [];
             if (!is_array($allowed_hosts)) {
                 throw new \RuntimeException('invalid configuration: allowed_hosts');
             }

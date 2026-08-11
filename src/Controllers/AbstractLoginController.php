@@ -3,10 +3,10 @@
 namespace SlimApp\Controllers;
 
 
-use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Views\Twig;
+use SlimApp\Services\LDAPErrorException;
 
 use function SlimApp\Utils\{json_encrypt, json_decrypt};
 
@@ -62,6 +62,7 @@ abstract class AbstractLoginController extends AbstractController
 
 
     public function login_action(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    // Process password and optional TOTP authentication stages.
     {
         $twig = Twig::fromRequest($request);
 
@@ -110,7 +111,7 @@ abstract class AbstractLoginController extends AbstractController
                 // verify TOTP secret has been set in use data, has minimal length and the length is a power of 2 [pow of 2: (($n & ($n-1)) == 0)]
                 $n = strlen($user['totp_secret'] ?? ''); 
                 if (static::LOGIN_USE_2FA && ( ($n<16) || (($n & ($n-1)) > 0) )) {
-                    $this->log->warning("Invalid 2FA secret for user {$post->login}", ['user'=>$user]);
+                    $this->log->warning("Invalid 2FA secret for user {$post->login}", ['login'=>$post->login]);
                     // show error
                     return $twig->render($response, static::LOGIN_TEMPLATE_PASSWORD, [
                         'lang' => $post->lang,
@@ -124,11 +125,14 @@ abstract class AbstractLoginController extends AbstractController
 
                 // if 2FA is enabled, render phase-2 page, else redirect to the target page
                 if (static::LOGIN_USE_2FA) {
+                    // never expose the TOTP secret to the presentation layer
+                    $template_user = $user;
+                    unset($template_user['totp_secret']);
                     return $twig->render($response, static::LOGIN_TEMPLATE_2FA_TOTP, [
                         'lang' => $post->lang,
-                        'user' => $user,
+                        'user' => $template_user,
                         // copy back the login/password contained in $post data to have it back with the TFA code (encrypted) 
-                        'login_token' => json_encrypt((array)$post, $this->config->application->login_token_secret_key),
+                        'login_token' => json_encrypt((array)$post, $this->config->get('application.login_token_secret_key')),
                     ]);
                 } else {
                     // redirect to the loggen-in home page
@@ -141,14 +145,14 @@ abstract class AbstractLoginController extends AbstractController
             // stage 2: 2FA TOTP code
             if (static::LOGIN_USE_2FA && isset($post->tfa_totp_code) && isset($post->login_token)) {
                 // recover previously given login+password from login_token
-                $user_credentials = json_decrypt($post->login_token, $this->config->application->login_token_secret_key);
+                $user_credentials = json_decrypt($post->login_token, $this->config->get('application.login_token_secret_key'));
 
                 // verify login/password 
                 // the authentication should always work since the credentials are passed from the previou step,
                 // if not, something is fishy
                 $user = $this->user_authenticate($user_credentials['login'], $user_credentials['password']);
                 if (!$user) {
-                    $this->log->notice("Invalid login authentication in 2FA phase", ['login'=>$user_credentials['login'], 'post'=>$post]);
+                    $this->log->notice("Invalid login authentication in 2FA phase", ['login'=>$user_credentials['login']]);
                     return $this->response_400_invalid($response, $twig, new \Exception('invalid input'));
                 }
 
@@ -162,9 +166,11 @@ abstract class AbstractLoginController extends AbstractController
                         return $this->response_429_too_many($response, $twig);
                     }
                     // render page with error
+                    $template_user = $user;
+                    unset($template_user['totp_secret']);
                     return $twig->render($response, static::LOGIN_TEMPLATE_2FA_TOTP, [
                         ...(array)$post,  // pass back the original POST data
-                        'user' => $user,
+                        'user' => $template_user,
                         'error' => 'invalid_tfa_code',
                         'login_attempts_warning' => $this->login_attempts_warning($_SERVER['REMOTE_ADDR']),
                     ]);
@@ -184,12 +190,14 @@ abstract class AbstractLoginController extends AbstractController
         } catch (LDAPErrorException $e) {
             $this->log->error("LDAP error in login page processing", ['error'=>$e::class, 'message'=>$e->getMessage(), 'code'=>$e->getCode(), 'user'=>$user_credentials['login']??NULL]);
             return $twig->render($response, static::LOGIN_TEMPLATE_PASSWORD, [
-                'lang' => $post->lang,
+                'lang' => $post->lang ?? 'en',
                 'error' => 'ldap_unavailable',
             ]);
         } catch (\Throwable $e) {
-            $post->password = '****';
-            $this->log->critical("Error in login page processing", ['error'=>$e::class, 'message'=>$e->getMessage(), 'code'=>$e->getCode(), 'post'=>$post, 'user'=>$user_credentials['login']??NULL]);
+            // keep credentials, tokens, and one-time codes out of logs
+            $safe_post = (array) ($post ?? []);
+            unset($safe_post['password'], $safe_post['login_token'], $safe_post['tfa_totp_code']);
+            $this->log->critical("Error in login page processing", ['error'=>$e::class, 'message'=>$e->getMessage(), 'code'=>$e->getCode(), 'post'=>$safe_post, 'user'=>$user_credentials['login']??NULL]);
             return $this->response_500_server_error($response, $twig, $e);
         }
 
@@ -245,7 +253,7 @@ abstract class AbstractLoginController extends AbstractController
         if (!static::LOGIN_ATTEMPTS_TRACKING) return FALSE;
 
         $this->cache->get("login-attempts/$ip_address", $login_attempts);
-        $this->cache->set("login-attempts/$ip_address", $login_attempts+1, 900);
+        $this->cache->set("login-attempts/$ip_address", $login_attempts+1, static::LOGIN_ATTEMPTS_INTERVAL);
         return (($login_attempts+1) >= self::LOGIN_ATTEMPTS_MAX);
     }
 
@@ -265,7 +273,7 @@ abstract class AbstractLoginController extends AbstractController
     {
         if (!static::LOGIN_ATTEMPTS_TRACKING) return;
 
-        $this->cache->set("login-attempts/$ip_address", 0, 900);
+        $this->cache->set("login-attempts/$ip_address", 0, static::LOGIN_ATTEMPTS_INTERVAL);
     }
 
 }

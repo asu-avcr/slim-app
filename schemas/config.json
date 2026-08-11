@@ -1,5 +1,5 @@
 {
-    "$id": "https://github.com/asu-avcr/slim-app/schemas/cache.json",
+    "$id": "https://github.com/asu-avcr/slim-app/schemas/config.json",
     "type": "object",
     "additionalProperties": true,
     "required": ["application"],
@@ -11,7 +11,7 @@
             "properties": {
                 "debug": {
                     "type": "boolean",
-                    "default": "false"
+                    "default": false
                 }
             }
         }

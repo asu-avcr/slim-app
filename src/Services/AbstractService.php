@@ -2,9 +2,6 @@
 
 namespace SlimApp\Services;
 
-use Opis\JsonSchema\Validatior;
-use Opis\JsonSchema\ValidationResult;
-use Opis\JsonSchema\Schema;
 use Opis\JsonSchema\Errors\ErrorFormatter;
 
 
@@ -15,39 +12,32 @@ abstract class AbstractService
     protected const USE_CONFIGURAION = TRUE;
     protected const CONFIG_SCHEMA = NULL;
 
-    protected object $config;
+    protected ?ConfigService $config = NULL;
 
-    public final function __construct(?object $config) 
+
+    public final function __construct(?ConfigService $config = NULL)
+    // Validate and retain service configuration before initialization.
     {
         if (static::USE_CONFIGURAION) {
             if (!$config) throw new \RuntimeException('Configuration is required for '.static::class);
-            $this->validate_config($config);
+            if (!static::CONFIG_SCHEMA) throw new \RuntimeException('Configuration schema for '.static::class.' is not given.');
+
+            $schema_path = realpath(__DIR__ . '/../../' . static::CONFIG_SCHEMA);
+            if (!$schema_path || !is_file($schema_path)) throw new \RuntimeException("Configuration schema for ".static::class." is missing.");
+
+            $schema_json = file_get_contents($schema_path);
+            if ($schema_json === FALSE) throw new \RuntimeException("Configuration schema for ".static::class." cannot be read.");
+            $res = $config->validate($schema_json);
+            if (!$res->isValid()) {
+                throw new \RuntimeException('Invalid config for '.static::class.': '.implode(';',(new ErrorFormatter())->formatFlat($res->error())));
+            }
         }
 
-        $this->config = $config;
+        $this->config = $config ?? new ConfigService([]);
 
         $this->initialize();
     }
 
-    protected function validate_config(object $config)
-    {
-        $schema_path = realpath(__DIR__ . '/../../' . static::CONFIG_SCHEMA);
-        if (!static::CONFIG_SCHEMA) throw new \RuntimeException('Configuration schema for '.static::class.' is not given.');
-        if (!$schema_path || !is_file($schema_path)) throw new \RuntimeException('Configuration schema for '.static::class.' is missing.');
-
-        $validator = new \Opis\JsonSchema\Validator();
-
-        // validate configuration data against schema
-        $validation_result = $validator->validate(
-            $config, file_get_contents($schema_path)
-        );
-        if (!$validation_result->isValid()) {
-            throw new \RuntimeException('Invalid config for '.static::class.': '.implode(';',(new ErrorFormatter())->formatFlat($validation_result->error())));
-        }
-    }
-
-
     protected abstract function initialize();
 
 }
-
