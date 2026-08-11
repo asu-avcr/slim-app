@@ -21,7 +21,10 @@ class CacheService extends AbstractService
         $this->namespace = str_ends_with($this->config->get('namespace'),'/') ? $this->config->get('namespace') : $this->config->get('namespace').'/';
 
         if (!self::$memcached) {
-            self::$memcached = new \Memcached();
+            self::$memcached = $this->memcached_create();
+            $res = self::$memcached->setOption(\Memcached::OPT_BINARY_PROTOCOL, TRUE);
+            if (!$res) throw new \RuntimeException('Cannot enable the Memcached binary protocol');
+
             $res = self::$memcached->addServer($this->config->get('memcached_host') ?? 'localhost', $this->config->get('memcached_port') ?? 11211);
             if (!$res) throw new \RuntimeException("Cannot use memcached service for server {$this->config->get('memcached_host')}:{$this->config->get('memcached_port')}");
         }
@@ -31,6 +34,12 @@ class CacheService extends AbstractService
     //---------------------------------------------------------
     // protected/private
     //---------------------------------------------------------
+
+    protected function memcached_create(): object
+    // Create the shared client through one testable boundary before configuring its protocol.
+    {
+        return new \Memcached();
+    }
 
     protected function check_result_code(array $allowed_result_codes): int
     // Return an expected Memcached result or raise an observable service failure.

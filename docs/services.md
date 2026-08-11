@@ -131,6 +131,10 @@ touch(string $key, int $expiration)
 exists(string $key): bool
 ```
 
+SlimApp enables Memcached's binary protocol before registering the server. This is required by the
+PHP extension for atomic `increment()` calls that initialize a missing counter; deployments must
+therefore permit the binary protocol on their private Memcached listener.
+
 Non-zero expiration arguments are relative seconds at this API boundary. `add()` returns `false`
 when the key already exists. `get()` returns `false` for a miss and sets its output value according
 to Memcached. `delete()` returns `false` for an absent key. Unexpected Memcached result codes throw

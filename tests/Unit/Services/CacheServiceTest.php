@@ -12,6 +12,9 @@ use SlimApp\Services\ConfigService;
 class FakeMemcachedClient
 // In-memory Memcached test double implementing the cache read contract.
 {
+    public array $options = [];
+    public array $servers = [];
+
     /** @param array<string, mixed> $values */
     public function __construct(private array $values = [])
     // Seed the fake client with fully namespaced cache values.
@@ -21,6 +24,22 @@ class FakeMemcachedClient
 
     private int $result_code = \Memcached::RES_SUCCESS;
     private ?int $forced_result_code = NULL;
+
+
+    public function setOption(int $option, mixed $value): bool
+    // Retain one client option so initialization behavior can be asserted.
+    {
+        $this->options[$option] = $value;
+        return TRUE;
+    }
+
+
+    public function addServer(string $host, int $port): bool
+    // Retain one configured server without opening an external connection.
+    {
+        $this->servers[] = [$host, $port];
+        return TRUE;
+    }
 
 
     public function get(string $key): mixed
@@ -106,6 +125,22 @@ class FakeMemcachedClient
 
 
 
+class InitializableCacheService extends CacheService
+// Replace only Memcached construction so initialization remains fully testable.
+{
+    public static FakeMemcachedClient $client;
+
+
+    protected function memcached_create(): object
+    // Return the client selected by the current initialization test.
+    {
+        return static::$client;
+    }
+}
+
+
+
+
 class CacheServiceTest extends TestCase
 // Unit tests for cache configuration and namespaced reads.
 {
@@ -134,6 +169,28 @@ class CacheServiceTest extends TestCase
             'memcached_host' => 'localhost',
             'memcached_port' => 11211,
         ], NULL));
+    }
+
+
+    public function test_initialize_enables_binary_protocol_before_registering_server(): void
+    // Verify increment-with-initial-value is supported by the configured Memcached client.
+    {
+        $this->memcached_replace(NULL);
+        InitializableCacheService::$client = new FakeMemcachedClient();
+
+        new InitializableCacheService(new ConfigService([
+            'namespace' => 'unit-tests',
+            'memcached_host' => 'cache.example.test',
+            'memcached_port' => 11212,
+        ], NULL));
+
+        self::assertTrue(
+            InitializableCacheService::$client->options[\Memcached::OPT_BINARY_PROTOCOL]
+        );
+        self::assertSame(
+            [['cache.example.test', 11212]],
+            InitializableCacheService::$client->servers
+        );
     }
 
 
