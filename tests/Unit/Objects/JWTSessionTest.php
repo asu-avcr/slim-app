@@ -15,14 +15,14 @@ class JWTSessionTest extends TestCase
     private const SECRET = 'unit-test-secret-key-with-at-least-32-bytes';
 
 
-    private function config_create(string $secret = self::SECRET): ConfigService
+    private function config_create(string $secret = self::SECRET, string $algorithm = 'HS256'): ConfigService
     // Create valid isolated JWT session configuration.
     {
         return new ConfigService([
             'application' => [
                 'session' => [
                     'jwt_secret_key' => $secret,
-                    'jwt_algorithm' => 'HS256',
+                    'jwt_algorithm' => $algorithm,
                     'ttl' => 60,
                     'autorefresh' => FALSE,
                 ],
@@ -96,6 +96,49 @@ class JWTSessionTest extends TestCase
         $config = new ConfigService([
             'application' => [
                 'session' => [],
+            ],
+        ], NULL);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Invalid config');
+
+        new JWTSession(NULL, $config);
+    }
+
+
+    public function test_hs512_rejects_key_shorter_than_64_bytes(): void
+    // Verify the version 7 HMAC boundary is enforced during configuration.
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Invalid config');
+
+        new JWTSession(NULL, $this->config_create(str_repeat('k', 63), 'HS512'));
+    }
+
+
+    public function test_hs512_accepts_64_byte_key(): void
+    // Verify the minimum valid HS512 key signs and verifies session content.
+    {
+        $config = $this->config_create(str_repeat('k', 64), 'HS512');
+        $session = new JWTSession(NULL, $config);
+        $session->new(['user' => 'alice']);
+
+        $decoded = new JWTSession('Bearer ' . $session->content_encode(), $config);
+
+        self::assertTrue($decoded->validate());
+        self::assertSame('alice', $decoded->user);
+    }
+
+
+    public function test_default_hs512_algorithm_rejects_short_key(): void
+    // Verify omitting the algorithm cannot bypass the default algorithm's key minimum.
+    {
+        $config = new ConfigService([
+            'application' => [
+                'session' => [
+                    'jwt_secret_key' => str_repeat('k', 63),
+                    'ttl' => 60,
+                ],
             ],
         ], NULL);
 

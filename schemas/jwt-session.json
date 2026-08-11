@@ -1,5 +1,5 @@
 {
-    "$id": "https://github.com/asu-avcr/slim-app/schemas/cache.json",
+    "$id": "https://github.com/asu-avcr/slim-app/schemas/jwt-session.json",
     "type": "object",
     "additionalProperties": true,
     "required": ["application"],
@@ -29,10 +29,27 @@
                         "autorefresh": {
                             "type": "boolean"
                         }
-                    }
+                    },
+                    "allOf": [
+                        {
+                            "if": {
+                                "properties": {
+                                    "jwt_algorithm": {
+                                        "const": "HS512"
+                                    }
+                                }
+                            },
+                            "then": {
+                                "properties": {
+                                    "jwt_secret_key": {
+                                        "minLength": 64
+                                    }
+                                }
+                            }
+                        }
+                    ]
                 }
             }
         }
     }
 }
-    

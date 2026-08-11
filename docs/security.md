@@ -27,7 +27,9 @@ Slim middleware ordering and request/response behavior follow the
   as 64 lowercase hexadecimal characters. Previously issued identifiers remain readable
   until their Memcached entries expire.
 - JWT Bearer scheme matching is case-insensitive. JWT signatures and configured algorithms
-  are still verified by `firebase/php-jwt`.
+  are verified by `firebase/php-jwt` 7.x. HS256 keys require at least 32 bytes; HS512 keys,
+  including the default algorithm, require at least 64 bytes. Existing tokens remain valid
+  when their signing key meets the version 7 minimum.
 
 ### Input, configuration, and output
 
@@ -98,11 +100,6 @@ format, or a public extension contract.
    templates in a normal installation. `HttpAuthSessionMiddleware` also has no response
    transport for a newly created JWT. Defining template syntax/dependency policy and JWT
    response semantics are public API decisions.
-9. **Low — JWT dependency advisory:** the locked `firebase/php-jwt` 6.x line is affected by
-   CVE-2025-45769/GHSA-2x45-7fc3-mxwq. Composer reports low severity. Version 7 is outside the
-   current `^6` constraint, so upgrading requires explicit major-version approval and focused
-   JWT compatibility tests.
-
 Database SSL trust roots, LDAP certificate verification, Memcached network isolation, and
 mail transport trust remain deployment responsibilities. External-service integration tests
 are not currently implemented; see `docs/testing.md`.
