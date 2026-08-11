@@ -159,7 +159,7 @@ class LoginChallengeController extends AbstractLoginController
 
     public int $authentication_calls = 0;
 
-    /** @var list<array{user: array<string, mixed>, post: object}> */
+    /** @var list<array{user: array<string, mixed>, post: object, totp: \OTPHP\TOTP|null}> */
     public array $sessions = [];
 
 
@@ -203,11 +203,38 @@ class LoginChallengeController extends AbstractLoginController
         ServerRequestInterface $request,
         array $user,
         object $post,
-        \OTPHP\TOTP $totp
+        \OTPHP\TOTP|null $totp
     ): void
-    // Record session creation so replay tests can prove it happens at most once.
+    // record session creation and its authentication assurance for login-flow assertions.
     {
-        $this->sessions[] = ['user' => $user, 'post' => $post];
+        $this->sessions[] = ['user' => $user, 'post' => $post, 'totp' => $totp];
+    }
+}
+
+
+
+
+class PasswordLoginController extends LoginChallengeController
+// password-only controller exercising the default login mode.
+{
+    const LOGIN_USE_2FA = FALSE;
+}
+
+
+
+
+class FailingPasswordLoginController extends PasswordLoginController
+// password-only controller modeling a session persistence failure.
+{
+    protected function session_start(
+        ServerRequestInterface $request,
+        array $user,
+        object $post,
+        \OTPHP\TOTP|null $totp
+    ): void
+    // fail before recording session state.
+    {
+        throw new \RuntimeException('session persistence failed');
     }
 }
 
@@ -271,6 +298,18 @@ class AbstractLoginControllerTest extends TestCase
     }
 
 
+    /** @param class-string<LoginChallengeController> $controller_class */
+    private function controller_create(string $controller_class): LoginChallengeController
+    // create another login-mode controller using the current isolated dependencies.
+    {
+        $container = new Container();
+        $container->set('config', new ConfigService(['application' => ['debug' => FALSE]], NULL));
+        $container->set('cache', $this->cache);
+        $container->set('log', $this->logger);
+        return new $controller_class($container);
+    }
+
+
     private function stage_one(): string
     // Complete password authentication and return the opaque challenge from rendered output.
     {
@@ -318,11 +357,55 @@ class AbstractLoginControllerTest extends TestCase
         self::assertSame('/home', $response->getHeaderLine('Location'));
         self::assertSame(1, $this->controller->authentication_calls);
         self::assertCount(1, $this->controller->sessions);
+        self::assertInstanceOf(\OTPHP\TOTP::class, $this->controller->sessions[0]['totp']);
+        self::assertFalse(property_exists($this->controller->sessions[0]['post'], 'login_challenge'));
+        self::assertFalse(property_exists($this->controller->sessions[0]['post'], 'tfa_totp_code'));
 
         $replay_response = $this->controller->login_action($request, new Response(), []);
 
         self::assertSame(400, $replay_response->getStatusCode());
         self::assertCount(1, $this->controller->sessions);
+    }
+
+
+    public function test_password_only_login_creates_session_before_redirect(): void
+    // verify successful password authentication persists a session with no false MFA claim.
+    {
+        $controller = $this->controller_create(PasswordLoginController::class);
+
+        $response = $controller->login_action($this->request([
+            'login' => 'alice',
+            'password' => 'correct horse',
+            'lang' => 'en',
+        ]), new Response(), []);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertSame('/home', $response->getHeaderLine('Location'));
+        self::assertSame(1, $controller->authentication_calls);
+        self::assertCount(1, $controller->sessions);
+        self::assertNull($controller->sessions[0]['totp']);
+        self::assertSame('alice', $controller->sessions[0]['post']->login);
+        self::assertSame('en', $controller->sessions[0]['post']->lang);
+        self::assertFalse(property_exists($controller->sessions[0]['post'], 'password'));
+    }
+
+
+    public function test_password_only_session_failure_returns_server_error_without_redirect(): void
+    // verify failed session persistence cannot be reported as a successful login.
+    {
+        $controller = $this->controller_create(FailingPasswordLoginController::class);
+
+        $response = $controller->login_action($this->request([
+            'login' => 'alice',
+            'password' => 'correct horse',
+            'lang' => 'en',
+        ]), new Response(), []);
+        $events_json = json_encode($this->logger->events, JSON_THROW_ON_ERROR);
+
+        self::assertSame(500, $response->getStatusCode());
+        self::assertSame('', $response->getHeaderLine('Location'));
+        self::assertCount(0, $controller->sessions);
+        self::assertStringNotContainsString('correct horse', $events_json);
     }
 
 

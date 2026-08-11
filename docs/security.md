@@ -92,6 +92,42 @@ Slim middleware ordering and request/response behavior follow the
   [Slim 4 request documentation](https://www.slimframework.com/docs/v4/objects/request.html)
   for parsed form handling.
 
+### Login session completion
+
+- Successful password-only and password-plus-TOTP flows both call `session_start()` before
+  resetting the login-attempt counter, logging success, or returning the redirect. A session
+  persistence exception returns HTTP 500 and cannot be presented as a successful login.
+- Subclasses implement this extension contract:
+
+  ```php
+  protected function session_start(
+      ServerRequestInterface $request,
+      array $user,
+      object $post,
+      \OTPHP\TOTP|null $totp
+  ): void;
+  ```
+
+- `$totp === NULL` explicitly means that `LOGIN_USE_2FA` was false and password authentication
+  completed successfully. A `TOTP` instance means the configured second factor was verified.
+  `NULL` never represents a failed TOTP attempt because failures do not reach `session_start()`.
+- `$post` is a cloned session projection. `password`, legacy `login_token`, `login_challenge`,
+  and `tfa_totp_code` are removed before the hook runs. Other validated form context such as
+  `login` and `lang` remains available. The authenticated `$user` projection may still contain
+  backend-only attributes, so implementations must select rather than persist it wholesale.
+- A typical implementation obtains the session attached by session middleware and calls
+  `AbstractSession::new()`. Session data should record assurance explicitly, for example
+  `authentication_method: password` with `mfa_verified: false`, or
+  `authentication_method: password+totp` with `mfa_verified: true`. The TOTP object and its
+  secret should not be persisted.
+- This is a breaking extension-contract change: subclasses must accept the nullable TOTP
+  parameter and declare the `void` return type. When a TOTP challenge was already consumed and
+  session persistence then fails, the request fails closed and the user must restart login.
+- `tests/Unit/Controllers/AbstractLoginControllerTest.php` covers both authentication modes and
+  persistence failure. `tests/Integration/Http/LoginSessionTest.php` verifies that password-only
+  login reaches `AbstractSession::new()` and emits the resulting secure session cookie through
+  the Slim middleware stack.
+
 ## Compatibility
 
 Production code and dependency constraints target PHP 8.2 or newer. The test dependency is
@@ -103,24 +139,21 @@ must also run on a real PHP 8.2 runtime in CI.
 These items were not changed because each affects architecture, authorization policy, token
 format, or a public extension contract.
 
-1. **High — non-2FA login completion:** successful password authentication redirects without
-   calling `session_start()` when `LOGIN_USE_2FA` is false. Fixing this requires changing the
-   abstract session-start contract, which currently requires a non-null `TOTP` object.
-2. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
+1. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
    application middleware. Because Slim executes middleware last-in, first-out, exceptions
    raised by later middleware can sit outside the error handler. Reordering initialization is
    an application lifecycle change.
-3. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
+2. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
    `HTTP_HOST`. A configured canonical base URL is needed to eliminate Host-header poisoning;
    adding that required configuration changes consumers.
-4. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
+3. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
    or public instance property. Classes without a restrictive JSON schema can therefore expose
    unintended writable state. An explicit writable-property contract would change subclasses.
-5. **Medium — IP login throttling:** the IP-based get-then-set attempt counter is not atomic.
+4. **Medium — IP login throttling:** the IP-based get-then-set attempt counter is not atomic.
    Challenge-specific TOTP attempts are atomic and a valid password no longer resets the IP
    counter before TOTP succeeds, but a complete correction still needs a policy decision about
    password-stage and TOTP-stage IP keys.
-6. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
+5. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
    undeclared `StringTemplate\SprintfEngine` dependency is absent, so the method cannot render
    templates in a normal installation. `HttpAuthSessionMiddleware` also has no response
    transport for a newly created JWT. Defining template syntax/dependency policy and JWT

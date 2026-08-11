@@ -138,10 +138,21 @@ abstract class AbstractLoginController extends AbstractController
                         'login_challenge' => $login_challenge,
                     ]);
                 } else {
-                    // password-only authentication is complete
+                    // create authenticated state before reporting password-only success
+                    $login = $post->login;
+                    $this->session_start(
+                        $request,
+                        $user,
+                        $this->session_post_sanitize($post),
+                        NULL
+                    );
                     $this->login_attempts_reset($_SERVER['REMOTE_ADDR']);
+                    $this->log->info("Login successful for {$login}", [
+                        'login' => $login,
+                        '2FA-mode' => 'disabled',
+                    ]);
 
-                    // redirect to the loggen-in home page
+                    // redirect only after the session has been persisted
                     return $response
                         ->withHeader('Location', static::TARGET_ROUTE_PATH)
                         ->withStatus(302);  // 302-found
@@ -214,7 +225,12 @@ abstract class AbstractLoginController extends AbstractController
                 }
 
                 // all OK, create new session, reset login counter
-                $this->session_start($request, $user, $post, $totp);
+                $this->session_start(
+                    $request,
+                    $user,
+                    $this->session_post_sanitize($post),
+                    $totp
+                );
                 $this->login_attempts_reset($_SERVER['REMOTE_ADDR']);
                 $this->log->info("Login successful for {$login}", ['login'=>$login, '2FA-mode'=>'TOTP/web']);
 
@@ -266,11 +282,28 @@ abstract class AbstractLoginController extends AbstractController
     //   \OTPHP\TOTP object if if the verification is successful, NULL if not.
 
 
-    protected abstract function session_start(ServerRequestInterface $request, array $user, object $post, \OTPHP\TOTP $totp);
-    // Abstract function for starting the session.
-    // Typically, you want to the the following:
-    //   $session = $request->getAttribute('session');
-    //   $session->new([some session data]);
+    protected abstract function session_start(
+        ServerRequestInterface $request,
+        array $user,
+        object $post,
+        \OTPHP\TOTP|null $totp
+    ): void;
+    // start authenticated session state after all configured login factors succeed.
+    // NULL TOTP means password-only authentication; a TOTP object means verified two-factor authentication.
+
+
+    protected function session_post_sanitize(object $post): object
+    // copy non-secret form context for session creation without credentials or bearer values.
+    {
+        $session_post = clone $post;
+        unset(
+            $session_post->password,
+            $session_post->login_token,
+            $session_post->login_challenge,
+            $session_post->tfa_totp_code
+        );
+        return $session_post;
+    }
 
 
     protected function login_challenge_create(string $login, string $lang, array $user): string
