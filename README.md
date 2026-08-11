@@ -23,6 +23,7 @@ This boilerplate helps with quickly setting up a ready-to-use application and in
 - [Application components](#application-components)
 - [Testing](docs/testing.md)
 - [Security contracts and review](docs/security.md)
+- [IP range middleware](docs/ip-range-middleware.md)
 
 
 ## Installation and basic web application setup
@@ -177,6 +178,12 @@ class MyController extends AbstractController
     }
 }
 ```
+
+Applications that restrict access by client network can add `IPRangeMiddleware`. Direct client
+addresses belong in `application.allowed_hosts`; reverse proxies must be declared separately in
+`application.trusted_proxies` before `X-Forwarded-For` can be enabled. Localhost is not allowed
+implicitly. See the canonical [IP range middleware contract](docs/ip-range-middleware.md) for
+configuration, proxy-chain resolution, error responses, and migration requirements.
 
 
 ### Cache

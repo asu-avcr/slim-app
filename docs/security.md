@@ -45,6 +45,18 @@ Slim middleware ordering and request/response behavior follow the
 - Mail configuration is validated before delivery. PHPMailer exceptions are enabled so
   validation and transport failures are observable to callers.
 
+### Network address authorization
+
+- `IPRangeMiddleware` never grants access merely because `SERVER_ADDR` equals `REMOTE_ADDR`.
+  Loopback clients must be explicitly allowed.
+- Forwarded client addresses are used only when `client_ip_header` is enabled and the immediate
+  peer matches `trusted_proxies`. The middleware walks proxy chains right-to-left and stops at
+  the first untrusted address, preventing a direct client from selecting an allowed identity.
+- Client and proxy rules accept exact IPv4/IPv6 addresses and CIDRs. Hostnames and `*` are
+  rejected. Denials return HTTP 403; malformed trusted forwarding metadata returns HTTP 400.
+- The complete configuration, resolution, error, deployment, and migration contract is in
+  [IP range middleware](ip-range-middleware.md).
+
 ### Secret handling and logs
 
 - Login error logs omit passwords, login challenges, legacy encrypted login tokens, TOTP codes,
@@ -91,32 +103,24 @@ must also run on a real PHP 8.2 runtime in CI.
 These items were not changed because each affects architecture, authorization policy, token
 format, or a public extension contract.
 
-1. **High — IP allow-list trust boundary:** `IPRangeMiddleware` automatically allows a request
-   when `SERVER_ADDR === REMOTE_ADDR`. A local reverse proxy can make that true for every
-   external client. Removing the implicit allowance and adding an explicit trusted-proxy
-   policy changes deployment authorization behavior. Hostname and `*` allow-list entries also
-   need a policy decision because DNS changes and wildcards weaken a static network boundary.
-   The current hostname-detection expression does not match ordinary DNS names; repairing it
-   would activate that currently fail-closed authorization path. Denials also return 401 where
-   HTTP semantics normally call for 403.
-2. **High — non-2FA login completion:** successful password authentication redirects without
+1. **High — non-2FA login completion:** successful password authentication redirects without
    calling `session_start()` when `LOGIN_USE_2FA` is false. Fixing this requires changing the
    abstract session-start contract, which currently requires a non-null `TOTP` object.
-3. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
+2. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
    application middleware. Because Slim executes middleware last-in, first-out, exceptions
    raised by later middleware can sit outside the error handler. Reordering initialization is
    an application lifecycle change.
-4. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
+3. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
    `HTTP_HOST`. A configured canonical base URL is needed to eliminate Host-header poisoning;
    adding that required configuration changes consumers.
-5. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
+4. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
    or public instance property. Classes without a restrictive JSON schema can therefore expose
    unintended writable state. An explicit writable-property contract would change subclasses.
-6. **Medium — IP login throttling:** the IP-based get-then-set attempt counter is not atomic.
+5. **Medium — IP login throttling:** the IP-based get-then-set attempt counter is not atomic.
    Challenge-specific TOTP attempts are atomic and a valid password no longer resets the IP
    counter before TOTP succeeds, but a complete correction still needs a policy decision about
    password-stage and TOTP-stage IP keys.
-7. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
+6. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
    undeclared `StringTemplate\SprintfEngine` dependency is absent, so the method cannot render
    templates in a normal installation. `HttpAuthSessionMiddleware` also has no response
    transport for a newly created JWT. Defining template syntax/dependency policy and JWT

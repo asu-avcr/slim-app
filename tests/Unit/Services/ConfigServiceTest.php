@@ -94,4 +94,36 @@ class ConfigServiceTest extends TestCase
             'feature' => [],
         ], __DIR__ . '/../../Fixtures/application-config.schema.json');
     }
+
+
+    public function test_network_trust_configuration_is_accepted_by_shared_schema(): void
+    // verify the canonical proxy and client allow-list properties accept their documented shape.
+    {
+        $config = new ConfigService([
+            'application' => [
+                'allowed_hosts' => ['192.0.2.0/24'],
+                'trusted_proxies' => ['127.0.0.1'],
+                'client_ip_header' => 'X-Forwarded-For',
+            ],
+        ]);
+
+        self::assertSame(
+            ['127.0.0.1'],
+            $config->get('application.trusted_proxies')
+        );
+    }
+
+
+    public function test_unknown_client_ip_header_is_rejected_by_shared_schema(): void
+    // verify a misspelled or unsupported forwarding header cannot silently become trusted.
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Invalid config');
+
+        new ConfigService([
+            'application' => [
+                'client_ip_header' => 'Forwarded',
+            ],
+        ]);
+    }
 }

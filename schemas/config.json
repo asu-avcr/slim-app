@@ -12,6 +12,28 @@
                 "debug": {
                     "type": "boolean",
                     "default": false
+                },
+                "allowed_hosts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "uniqueItems": true,
+                    "default": []
+                },
+                "trusted_proxies": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "uniqueItems": true,
+                    "default": []
+                },
+                "client_ip_header": {
+                    "enum": ["X-Forwarded-For", null],
+                    "default": null
                 }
             }
         }
