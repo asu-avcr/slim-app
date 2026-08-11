@@ -44,6 +44,20 @@ Slim middleware ordering and request/response behavior follow the
   rejected before calling LDAP, including when assertions are disabled.
 - Mail configuration is validated before delivery. PHPMailer exceptions are enabled so
   validation and transport failures are observable to callers.
+- Absolute URL generation uses only validated `application.base_url`; request authority and
+  forwarding headers cannot select links emitted by controllers. The lifecycle and migration
+  contract is in [Application runtime](application-runtime.md).
+- `JsonObject` input and output fields are separate explicit allow-lists. Undeclared subclasses
+  accept and emit no reflected state. See [JSON object projections](json-object.md).
+
+### Application error boundary
+
+- Slim error middleware is added after routes and application middleware, making it the
+  outermost last-in, first-out request boundary. Exceptions from routing, controllers, Twig,
+  and application middleware are converted to error responses.
+- Construction failures remain startup errors. Responses created by the outer boundary do not
+  traverse inner response-decorating middleware; required error-response headers must be set by
+  the error handler or deployment edge. See [Application runtime](application-runtime.md).
 
 ### Network address authorization
 
@@ -128,6 +142,17 @@ Slim middleware ordering and request/response behavior follow the
   login reaches `AbstractSession::new()` and emits the resulting secure session cookie through
   the Slim middleware stack.
 
+### Login attempt throttling
+
+- Failed login submissions use `CacheService::increment()` as one atomic fixed-window operation;
+  concurrent failures cannot overwrite each other's increments. The fourth failure is blocked
+  under the default `LOGIN_ATTEMPTS_MAX` value of four.
+- The limiter uses the same trusted-proxy-aware `ClientIpResolver` as `IPRangeMiddleware` and
+  hashes the normalized address in its cache key. Success deletes the counter. Unexpected cache
+  results throw and login processing fails closed instead of silently disabling throttling.
+- Password/input and TOTP failures intentionally share one per-client-IP budget. The complete
+  operational and migration contract is in [IP range middleware](ip-range-middleware.md).
+
 ## Compatibility
 
 Production code and dependency constraints target PHP 8.2 or newer. The test dependency is
@@ -136,24 +161,9 @@ must also run on a real PHP 8.2 runtime in CI.
 
 ## Open security decisions requiring approval
 
-These items were not changed because each affects architecture, authorization policy, token
-format, or a public extension contract.
+This remaining item was not changed because it requires a separate public API decision.
 
-1. **Medium — middleware exception boundary:** `SlimApp` registers error middleware before
-   application middleware. Because Slim executes middleware last-in, first-out, exceptions
-   raised by later middleware can sit outside the error handler. Reordering initialization is
-   an application lifecycle change.
-2. **Medium — URL authority:** `AbstractController::make_url()` builds absolute URLs from
-   `HTTP_HOST`. A configured canonical base URL is needed to eliminate Host-header poisoning;
-   adding that required configuration changes consumers.
-3. **Medium — reflective hydration:** `JsonObject::create_from_json()` assigns every protected
-   or public instance property. Classes without a restrictive JSON schema can therefore expose
-   unintended writable state. An explicit writable-property contract would change subclasses.
-4. **Medium — IP login throttling:** the IP-based get-then-set attempt counter is not atomic.
-   Challenge-specific TOTP attempts are atomic and a valid password no longer resets the IP
-   counter before TOTP succeeds, but a complete correction still needs a policy decision about
-   password-stage and TOTP-stage IP keys.
-5. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
+1. **Medium — incomplete public paths:** `MailService::send_template()` reports that the
    undeclared `StringTemplate\SprintfEngine` dependency is absent, so the method cannot render
    templates in a normal installation. `HttpAuthSessionMiddleware` also has no response
    transport for a newly created JWT. Defining template syntax/dependency policy and JWT

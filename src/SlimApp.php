@@ -42,11 +42,13 @@ abstract class SlimApp
         $this->application = AppFactory::createFromContainer($container);
 
         $this->setup_services($container);
-        $this->setup_error_handler($this->application);
         $this->setup_twig($this->application);
 
         $this->routes($this->application);
         $this->middleware($this->application);
+
+        // add error handling last so Slim executes it as the outermost middleware
+        $this->setup_error_handler($this->application);
 
         // keep the original front-controller behavior unless construction-only mode is requested
         if ($run) $this->run();
@@ -124,7 +126,7 @@ abstract class SlimApp
 
 
     protected function setup_error_handler(\Slim\App $app)
-    // Set up and integrate Twig template engine.
+    // Set up the outermost application error boundary.
     {
         $config = $app->getContainer()->get('config');
         $debug = $config->debug;

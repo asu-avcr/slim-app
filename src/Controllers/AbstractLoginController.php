@@ -6,6 +6,7 @@ namespace SlimApp\Controllers;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Slim\Views\Twig;
+use SlimApp\Http\ClientIpResolver;
 use SlimApp\Services\LDAPErrorException;
 
 
@@ -25,6 +26,8 @@ abstract class AbstractLoginController extends AbstractController
     const LOGIN_CHALLENGE_ATTEMPTS_MAX = 5;                         // maximum TOTP submissions per challenge
     const TARGET_ROUTE_PATH = '/home';                              // target path to redirect to after successful authentication
 
+    protected ?ClientIpResolver $client_ip_resolver = NULL;
+
 
     public static function routes(\Slim\App $app)
     // add routes handled by this controller
@@ -42,21 +45,27 @@ abstract class AbstractLoginController extends AbstractController
     // Render login page on initial GET request.
     {
         $twig = Twig::fromRequest($request);
+        $client_ip = $this->login_client_ip_resolve($request);
 
         // protection for abuse login requests
-        if ($this->login_attempts_too_many($_SERVER['REMOTE_ADDR'])) {
+        if ($this->login_attempts_too_many($client_ip)) {
             return $this->response_429_too_many($response, $twig);
         }
 
         // detect language, use browser Accept-Language header info as a default
         $params = $request->getQueryParams();
-        $lang = $params['lang'] ?? $this->browser_prefered_language(['cs','en'], $_SERVER["HTTP_ACCEPT_LANGUAGE"], 'en', ['cs'=>'cz']);
+        $lang = $params['lang'] ?? $this->browser_prefered_language(
+            ['cs','en'],
+            $request->getHeaderLine('Accept-Language'),
+            'en',
+            ['cs'=>'cz']
+        );
 
         // render page
         $twig = Twig::fromRequest($request);
         return $twig->render($response, 'login-password.twig.html', [
             'lang' => $lang,
-            'login_attempts_warning' => $this->login_attempts_warning($_SERVER['REMOTE_ADDR']),
+            'login_attempts_warning' => $this->login_attempts_warning($client_ip),
         ]);
     }
 
@@ -65,9 +74,10 @@ abstract class AbstractLoginController extends AbstractController
     // Process password and optional TOTP authentication stages.
     {
         $twig = Twig::fromRequest($request);
+        $client_ip = $this->login_client_ip_resolve($request);
 
         // protection for abuse login requests
-        if ($this->login_attempts_too_many($_SERVER['REMOTE_ADDR'])) {
+        if ($this->login_attempts_too_many($client_ip)) {
             return $this->response_429_too_many($response, $twig);
         }
 
@@ -79,13 +89,13 @@ abstract class AbstractLoginController extends AbstractController
                 // validate the form input
                 if (!$this->validate_input($post)) {
                     // increment failed requests and ban if too many
-                    if ($this->login_attempts_too_many_with_increment($_SERVER['REMOTE_ADDR'])) {
+                    if ($this->login_attempts_too_many_with_increment($client_ip)) {
                         return $this->response_429_too_many($response, $twig);
                     }
                     return $twig->render($response, static::LOGIN_TEMPLATE_PASSWORD, [
                         'lang' => $post->lang,
                         'error' => 'invalid_input',
-                        'login_attempts_warning' => $this->login_attempts_warning($_SERVER['REMOTE_ADDR']),
+                        'login_attempts_warning' => $this->login_attempts_warning($client_ip),
                     ]);
                 }
 
@@ -95,14 +105,14 @@ abstract class AbstractLoginController extends AbstractController
                 // on invalid login, render the login page with an error
                 if (!$user) {
                     // increment failed requests and ban if too many
-                    if ($this->login_attempts_too_many_with_increment($_SERVER['REMOTE_ADDR'])) {
+                    if ($this->login_attempts_too_many_with_increment($client_ip)) {
                         return $this->response_429_too_many($response, $twig);
                     }
             
                     return $twig->render($response, static::LOGIN_TEMPLATE_PASSWORD, [
                         'lang' => $post->lang,
                         'error' => 'invalid_login',
-                        'login_attempts_warning' => $this->login_attempts_warning($_SERVER['REMOTE_ADDR']),
+                        'login_attempts_warning' => $this->login_attempts_warning($client_ip),
                     ]);
                 }
 
@@ -116,7 +126,7 @@ abstract class AbstractLoginController extends AbstractController
                     return $twig->render($response, static::LOGIN_TEMPLATE_PASSWORD, [
                         'lang' => $post->lang,
                         'error' => 'invalid_tfa_secret',
-                        'login_attempts_warning' => $this->login_attempts_warning($_SERVER['REMOTE_ADDR']),
+                        'login_attempts_warning' => $this->login_attempts_warning($client_ip),
                     ]);
                 }
 
@@ -146,7 +156,7 @@ abstract class AbstractLoginController extends AbstractController
                         $this->session_post_sanitize($post),
                         NULL
                     );
-                    $this->login_attempts_reset($_SERVER['REMOTE_ADDR']);
+                    $this->login_attempts_reset($client_ip);
                     $this->log->info("Login successful for {$login}", [
                         'login' => $login,
                         '2FA-mode' => 'disabled',
@@ -203,7 +213,7 @@ abstract class AbstractLoginController extends AbstractController
                     }
 
                     // protection for abuse login requests
-                    if ($this->login_attempts_too_many_with_increment($_SERVER['REMOTE_ADDR'])) {
+                    if ($this->login_attempts_too_many_with_increment($client_ip)) {
                         return $this->response_429_too_many($response, $twig);
                     }
                     // render page with error
@@ -214,7 +224,7 @@ abstract class AbstractLoginController extends AbstractController
                         'login_challenge' => $login_challenge,
                         'user' => $template_user,
                         'error' => 'invalid_tfa_code',
-                        'login_attempts_warning' => $this->login_attempts_warning($_SERVER['REMOTE_ADDR']),
+                        'login_attempts_warning' => $this->login_attempts_warning($client_ip),
                     ]);
                 }
 
@@ -231,7 +241,7 @@ abstract class AbstractLoginController extends AbstractController
                     $this->session_post_sanitize($post),
                     $totp
                 );
-                $this->login_attempts_reset($_SERVER['REMOTE_ADDR']);
+                $this->login_attempts_reset($client_ip);
                 $this->log->info("Login successful for {$login}", ['login'=>$login, '2FA-mode'=>'TOTP/web']);
 
                 // redirect to user-info page
@@ -429,8 +439,7 @@ abstract class AbstractLoginController extends AbstractController
     {
         if (!static::LOGIN_ATTEMPTS_TRACKING) return FALSE;
 
-        $this->cache->get("login-attempts/$ip_address", $login_attempts);
-        return ($login_attempts >= self::LOGIN_ATTEMPTS_MAX);
+        return ($this->login_attempts_get($ip_address) >= static::LOGIN_ATTEMPTS_MAX);
     }
 
 
@@ -440,9 +449,22 @@ abstract class AbstractLoginController extends AbstractController
     {
         if (!static::LOGIN_ATTEMPTS_TRACKING) return FALSE;
 
-        $this->cache->get("login-attempts/$ip_address", $login_attempts);
-        $this->cache->set("login-attempts/$ip_address", $login_attempts+1, static::LOGIN_ATTEMPTS_INTERVAL);
-        return (($login_attempts+1) >= self::LOGIN_ATTEMPTS_MAX);
+        if (static::LOGIN_ATTEMPTS_INTERVAL < 1 || static::LOGIN_ATTEMPTS_MAX < 1) {
+            throw new \LogicException('Login attempt interval and limit must be positive');
+        }
+
+        // Memcached applies expiry only when creating the counter, producing a fixed window
+        $login_attempts = $this->cache->increment(
+            $this->login_attempts_key($ip_address),
+            1,
+            1,
+            static::LOGIN_ATTEMPTS_INTERVAL
+        );
+        if ($login_attempts === FALSE) {
+            throw new \RuntimeException('Cannot update login attempt counter');
+        }
+
+        return ($login_attempts >= static::LOGIN_ATTEMPTS_MAX);
     }
 
 
@@ -451,17 +473,48 @@ abstract class AbstractLoginController extends AbstractController
     {
         if (!static::LOGIN_ATTEMPTS_TRACKING) return FALSE;
 
-        $this->cache->get("login-attempts/$ip_address", $login_attempts);
-        return ($login_attempts >= self::LOGIN_ATTEMPTS_MAX-1);
+        return ($this->login_attempts_get($ip_address) >= static::LOGIN_ATTEMPTS_MAX - 1);
     }
 
 
-    protected function login_attempts_reset(string $ip_address)
-    // Abuse login protection: reset counter.
+    protected function login_attempts_reset(string $ip_address): void
+    // Abuse login protection: remove the fixed-window counter after authentication.
     {
         if (!static::LOGIN_ATTEMPTS_TRACKING) return;
 
-        $this->cache->set("login-attempts/$ip_address", 0, static::LOGIN_ATTEMPTS_INTERVAL);
+        $this->cache->delete($this->login_attempts_key($ip_address));
+    }
+
+
+    protected function login_client_ip_resolve(ServerRequestInterface $request): string
+    // Resolve the same authoritative client identity used by network authorization middleware.
+    {
+        if (!static::LOGIN_ATTEMPTS_TRACKING) return '';
+        if ($this->config === NULL || !method_exists($this->config, 'get')) {
+            throw new \RuntimeException('Login attempt tracking requires a configuration service');
+        }
+
+        $this->client_ip_resolver ??= new ClientIpResolver($this->config);
+        return $this->client_ip_resolver->resolve($request)->humanReadable();
+    }
+
+
+    protected function login_attempts_get(string $ip_address): int
+    // Load and validate the current fixed-window login failure count.
+    {
+        if (!$this->cache->get($this->login_attempts_key($ip_address), $login_attempts)) return 0;
+        if (!is_int($login_attempts) || $login_attempts < 0) {
+            throw new \RuntimeException('Invalid login attempt counter');
+        }
+
+        return $login_attempts;
+    }
+
+
+    protected function login_attempts_key(string $ip_address): string
+    // Derive a bounded cache key without exposing the client address in administration output.
+    {
+        return 'login-attempts/' . hash('sha256', $ip_address);
     }
 
 }

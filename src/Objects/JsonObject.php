@@ -15,85 +15,54 @@ class JsonObject implements \JsonSerializable
     protected const JSON_SCHEMA = NULL;
     // JSON schema definition (name of the file).
 
+    protected const JSON_WRITABLE_PROPERTIES = [];
+    // Explicit property names accepted during JSON hydration.
+
+    protected const JSON_READABLE_PROPERTIES = [];
+    // Explicit property names emitted during JSON serialization.
+
 
     public static function create_from_json(object $json): static 
-    // Populate object's protected/public member fields from JSON data.
-    // Uses ReflectionClass class to make a list of object's properties and assigns
-    // the values from JSON data. Every object's property must be present in the 
-    // JSON data; if the property is of a non-scaler type (object), a resursive call
-    // to create_from_json() is done. JSON data is validated before conversion, if the schema 
-    // is provided.
+    // Populate only the properties explicitly allowed by the writable JSON projection.
     {
         $obj = new static();
+        static::json_schema_validate($json);
+        $properties = static::json_projection_properties($obj, static::JSON_WRITABLE_PROPERTIES, 'writable');
 
-        // validate input json data against schema (if defined)
-        if (static::JSON_SCHEMA !== NULL) {
-            if (!is_file(static::JSON_SCHEMA)) {
-                throw new \RuntimeException('JSON schema not found: '.static::JSON_SCHEMA);
-            }
-            $schema_json = file_get_contents(static::JSON_SCHEMA);
-            if ($schema_json === FALSE) {
-                throw new \RuntimeException('JSON schema cannot be read: '.static::JSON_SCHEMA);
-            }
-            $validator = new Validator();
-            $validation_result = $validator->validate(
-                $json, 
-                $schema_json
+        // reject undeclared input even when the optional JSON schema permits it
+        $unknown_properties = array_diff(array_keys(get_object_vars($json)), array_keys($properties));
+        if ($unknown_properties !== []) {
+            throw new \UnexpectedValueException(
+                static::class . ':: property is not writable: ' . reset($unknown_properties)
             );
-            if (!$validation_result->isValid()) {
-                $error = (new ErrorFormatter())->formatFlat($validation_result->error());
-                throw new \Exception(implode(';',$error));
-            }
         }
 
-        $reflect = new \ReflectionClass($obj);
-        $props   = $reflect->getProperties(\ReflectionProperty::IS_PROTECTED | \ReflectionProperty::IS_PUBLIC);
-        foreach ($props as $prop) {
-            if ($prop->isStatic()) continue;
-
-            // make sure each object's property has a value in json data, unless it has a default value
-            $key = $prop->getName();
+        // hydrate the complete writable projection while preserving declared defaults
+        foreach ($properties as $key => $property) {
             if (!property_exists($json,$key)) {
-                if ($prop->hasDefaultValue()) continue;
+                if ($property->hasDefaultValue()) continue;
                 throw new \Exception(static::class . ':: missing property ' . $key);
             }
 
-            // set the property value
-            // for non-scalar data types call create_from_json()
-            // \DateTime fields are handled separately
-            $rp = new \ReflectionProperty($obj, $key);
-            $prop_type = (string) $rp->getType();
-            if (class_exists($prop_type)) {
-                if ($prop_type == 'DateTime') {
-                    $date = \DateTime::createFromFormat('!Y-m-d', $json->{$key});
-                    if (!$date || $date->format('Y-m-d') !== $json->{$key}) {
-                        throw new \Exception(static::class . ':: invalid date property ' . $key);
-                    }
-                    $obj->{$key} = $date;
-                } else {
-                    $obj->{$key} = $prop_type::create_from_json($json->{$key});
-                }
-            } else {
-                $obj->{$key} = $json->{$key};
-            }
+            $obj->{$key} = static::json_property_hydrate($property, $json->{$key});
         }
+
         return $obj;
     }
 
 
     public function jsonSerialize(): mixed 
-    // Serialize object data to JSON (implements \JsonSerializable).
-    // Uses reflection class to compile all protected and public object members in a recursive way.
-    // If static::JSON_SCHEMA is defined, validate the result against the schema.
+    // Serialize only the properties explicitly allowed by the readable JSON projection.
     {
         $serialize_data = [];
+        $properties = static::json_projection_properties($this, static::JSON_READABLE_PROPERTIES, 'readable');
 
-        $reflect = new \ReflectionClass($this);
-        $props   = $reflect->getProperties(\ReflectionProperty::IS_PROTECTED | \ReflectionProperty::IS_PUBLIC);
-        foreach ($props as $prop) {
-            if ($prop->isStatic()) continue;
+        // compile the declared output projection and reject uninitialized state
+        foreach ($properties as $key => $property) {
+            if (!$property->isInitialized($this)) {
+                throw new \UnexpectedValueException(static::class . ':: uninitialized readable property ' . $key);
+            }
 
-            $key = $prop->getName();
             if  ($this->{$key} instanceof \JsonSerializable)
                 $value = $this->{$key}->jsonSerialize();
             else 
@@ -101,7 +70,78 @@ class JsonObject implements \JsonSerializable
             $serialize_data[$key] = $value;
         }
 
-        // validate input json data against schema (if defined)
+        static::json_schema_validate(json_array_to_object($serialize_data));
+        return $serialize_data;
+    }
+
+
+    protected static function json_projection_properties(object $obj, mixed $projection, string $projection_name): array
+    // Validate one projection and map its names to safe instance properties.
+    {
+        if (!is_array($projection) || !array_is_list($projection)) {
+            throw new \LogicException(static::class . ":: JSON $projection_name projection must be a list.");
+        }
+
+        $reflect = new \ReflectionClass($obj);
+        $properties = [];
+
+        // fail during use when a subclass declares an ambiguous or unsafe projection
+        foreach ($projection as $key) {
+            if (!is_string($key) || $key === '' || isset($properties[$key])) {
+                throw new \LogicException(static::class . ":: invalid JSON $projection_name projection.");
+            }
+
+            if (!$reflect->hasProperty($key)) {
+                throw new \LogicException(static::class . ":: unknown JSON $projection_name property $key.");
+            }
+
+            $property = $reflect->getProperty($key);
+            if ($property->isPrivate() || $property->isStatic()) {
+                throw new \LogicException(static::class . ":: JSON $projection_name property $key is not an instance property.");
+            }
+
+            $properties[$key] = $property;
+        }
+
+        return $properties;
+    }
+
+
+    protected static function json_property_hydrate(\ReflectionProperty $property, mixed $value): mixed
+    // Convert one declared JSON value according to its reflected property type.
+    {
+        $property_type = $property->getType();
+        if (!$property_type instanceof \ReflectionNamedType || $property_type->isBuiltin()) {
+            return $value;
+        }
+
+        if ($value === NULL && $property_type->allowsNull()) return NULL;
+
+        $type_name = $property_type->getName();
+        if ($type_name === \DateTime::class) {
+            if (!is_string($value)) {
+                throw new \UnexpectedValueException(static::class . ':: invalid date property ' . $property->getName());
+            }
+
+            $date = \DateTime::createFromFormat('!Y-m-d', $value);
+            if (!$date || $date->format('Y-m-d') !== $value) {
+                throw new \UnexpectedValueException(static::class . ':: invalid date property ' . $property->getName());
+            }
+
+            return $date;
+        }
+
+        if (!is_object($value) || !is_a($type_name, self::class, TRUE)) {
+            throw new \UnexpectedValueException(static::class . ':: unsupported object property ' . $property->getName());
+        }
+
+        return $type_name::create_from_json($value);
+    }
+
+
+    protected static function json_schema_validate(object $json): void
+    // Validate one JSON projection against the optional subclass schema.
+    {
         if (static::JSON_SCHEMA !== NULL) {
             if (!is_file(static::JSON_SCHEMA)) {
                 throw new \RuntimeException('JSON schema not found: '.static::JSON_SCHEMA);
@@ -112,7 +152,7 @@ class JsonObject implements \JsonSerializable
             }
             $validator = new Validator();
             $validation_result = $validator->validate(
-                json_array_to_object($serialize_data),
+                $json,
                 $schema_json
             );
             if (!$validation_result->isValid()) {
@@ -120,8 +160,6 @@ class JsonObject implements \JsonSerializable
                 throw new \Exception(implode(';',$error));
             }
         }
-        
-        return $serialize_data;
     }
 
 

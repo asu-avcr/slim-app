@@ -50,8 +50,8 @@ PHPUnit stores disposable result data in `.phpunit.cache/`. The directory is ign
 
 - `tests/Unit/` contains tests without external network services.
 - `tests/Integration/Http/` exercises application construction, middleware, routing, and
-  error handling together in one PHP process. It also verifies that password-only login session
-  state reaches response cookie transport.
+  the outermost error boundary together in one PHP process. It also verifies that password-only
+  login session state reaches response cookie transport.
 - `tests/Support/` contains test-only request handlers and the minimal test application.
 - `tests/Fixtures/` contains immutable schemas and input fixtures.
 

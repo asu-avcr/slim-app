@@ -12,6 +12,8 @@ class SchemaBackedObject extends JsonObject
 // Schema-backed fixture used to exercise object hydration and serialization.
 {
     protected const JSON_SCHEMA = __DIR__ . '/../../Fixtures/json-object.schema.json';
+    protected const JSON_WRITABLE_PROPERTIES = ['name', 'enabled'];
+    protected const JSON_READABLE_PROPERTIES = ['name', 'enabled'];
 
     protected $name;
     protected bool $enabled = TRUE;
@@ -30,6 +32,9 @@ class SchemaBackedObject extends JsonObject
 class NestedChildObject extends JsonObject
 // Nested child fixture for recursive hydration.
 {
+    protected const JSON_WRITABLE_PROPERTIES = ['name'];
+    protected const JSON_READABLE_PROPERTIES = ['name'];
+
     protected string $name;
 }
 
@@ -39,6 +44,9 @@ class NestedChildObject extends JsonObject
 class NestedParentObject extends JsonObject
 // Parent fixture containing another JsonObject.
 {
+    protected const JSON_WRITABLE_PROPERTIES = ['child'];
+    protected const JSON_READABLE_PROPERTIES = ['child'];
+
     protected NestedChildObject $child;
 }
 
@@ -48,9 +56,43 @@ class NestedParentObject extends JsonObject
 class DateObject extends JsonObject
 // Fixture containing a date, an optional default, and static metadata.
 {
+    protected const JSON_WRITABLE_PROPERTIES = ['date', 'note'];
+    protected const JSON_READABLE_PROPERTIES = ['date', 'note'];
+
     protected \DateTime $date;
     protected ?string $note = NULL;
     protected static string $kind = 'date-fixture';
+}
+
+
+
+
+class SensitiveObject extends JsonObject
+// Fixture with internal authorization state excluded from input hydration.
+{
+    protected const JSON_WRITABLE_PROPERTIES = ['name'];
+    protected const JSON_READABLE_PROPERTIES = ['name', 'is_admin'];
+
+    protected string $name;
+    protected bool $is_admin = FALSE;
+}
+
+
+
+
+class ClosedObject extends JsonObject
+// Fixture demonstrating the fail-closed default projection.
+{
+    protected string $secret = 'internal';
+}
+
+
+
+
+class InvalidProjectionObject extends JsonObject
+// Fixture with an invalid projection declaration.
+{
+    protected const JSON_WRITABLE_PROPERTIES = ['missing'];
 }
 
 
@@ -169,5 +211,59 @@ class JsonObjectTest extends TestCase
         DateObject::create_from_json((object) [
             'date' => '2026-02-31',
         ]);
+    }
+
+
+    public function test_hydration_rejects_properties_outside_writable_projection(): void
+    // Verify callers cannot overwrite internal authorization state through JSON input.
+    {
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('property is not writable: is_admin');
+
+        SensitiveObject::create_from_json((object) [
+            'name' => 'example',
+            'is_admin' => TRUE,
+        ]);
+    }
+
+
+    public function test_readable_projection_can_include_internal_default_state(): void
+    // Verify serialization exposes only the separately declared readable projection.
+    {
+        $object = SensitiveObject::create_from_json((object) ['name' => 'example']);
+
+        self::assertSame([
+            'name' => 'example',
+            'is_admin' => FALSE,
+        ], $object->jsonSerialize());
+    }
+
+
+    public function test_default_projection_accepts_and_emits_no_properties(): void
+    // Verify subclasses without explicit contracts are closed to input and output.
+    {
+        $object = ClosedObject::create_from_json((object) []);
+
+        self::assertSame([], $object->jsonSerialize());
+    }
+
+
+    public function test_default_projection_rejects_input(): void
+    // Verify fail-closed subclasses cannot hydrate reflected internal properties.
+    {
+        $this->expectException(\UnexpectedValueException::class);
+        $this->expectExceptionMessage('property is not writable: secret');
+
+        ClosedObject::create_from_json((object) ['secret' => 'overwritten']);
+    }
+
+
+    public function test_invalid_projection_declaration_is_rejected(): void
+    // Verify projection names must resolve to safe instance properties.
+    {
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('unknown JSON writable property missing');
+
+        InvalidProjectionObject::create_from_json((object) []);
     }
 }

@@ -33,10 +33,11 @@ class CacheService extends AbstractService
     //---------------------------------------------------------
 
     protected function check_result_code(array $allowed_result_codes): int
+    // Return an expected Memcached result or raise an observable service failure.
     {
         $result = self::$memcached->getResultCode();
-        if (!in_array($result, $allowed_result_codes)) {
-            // log error
+        if (!in_array($result, $allowed_result_codes, TRUE)) {
+            throw new \RuntimeException("Unexpected Memcached result code $result");
         }
         return $result;
     }
@@ -97,11 +98,12 @@ class CacheService extends AbstractService
 
 
     public function delete(string $key): bool
+    // Delete a namespaced cache value while treating an absent key as an ordinary miss.
     {
         if (!self::$memcached) throw new \Exception("SlimApp\Services\CacheService has been used without configuration");
 
         self::$memcached->delete($this->namespace . $key);
-        $result = $this->check_result_code([MEMCACHED_SUCCESS]);
+        $result = $this->check_result_code([MEMCACHED_SUCCESS, MEMCACHED_NOTFOUND]);
         return ($result == MEMCACHED_SUCCESS);
     }
 

@@ -126,4 +126,18 @@ class ConfigServiceTest extends TestCase
             ],
         ]);
     }
+
+
+    public function test_non_http_canonical_base_url_is_rejected_by_shared_schema(): void
+    // Verify canonical absolute URLs cannot select an unsupported protocol.
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Invalid config');
+
+        new ConfigService([
+            'application' => [
+                'base_url' => 'ftp://app.example.test',
+            ],
+        ]);
+    }
 }

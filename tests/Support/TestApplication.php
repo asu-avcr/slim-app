@@ -60,5 +60,6 @@ class TestApplication extends SlimApp
     {
         $app->add(BodyJsonParserMiddleware::create($app));
         $app->add(NoCacheMiddleware::create($app));
+        $app->add(new ThrowingMiddleware());
     }
 }

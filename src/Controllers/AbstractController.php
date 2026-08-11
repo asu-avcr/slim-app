@@ -120,11 +120,45 @@ abstract class AbstractController
     }
 
 
-    protected function make_url(string $path)
-    // Compile full URL from the given path.
+    protected function make_url(string $path): string
+    // Compile an absolute URL from the configured canonical application base URL.
     {
-        if (!str_starts_with($path, '/')) $path = '/' . $path;
-        return $_SERVER['REQUEST_SCHEME'] . '://' . $_SERVER['HTTP_HOST'] . $path;
+        $base_url = $this->config?->get('application.base_url');
+
+        // require one trusted origin instead of deriving it from request headers
+        if (!is_string($base_url) || $base_url === '') {
+            throw new \RuntimeException('Missing required application.base_url configuration for absolute URL generation.');
+        }
+
+        if (preg_match('/[\x00-\x1f\x7f]/', $base_url) === 1) {
+            throw new \RuntimeException('Invalid application.base_url configuration.');
+        }
+
+        $base_parts = parse_url($base_url);
+        $valid_scheme = filter_var($base_url, FILTER_VALIDATE_URL) !== FALSE
+            && is_array($base_parts)
+            && isset($base_parts['scheme'])
+            && in_array(strtolower($base_parts['scheme']), ['http', 'https'], TRUE);
+        $valid_host = is_array($base_parts)
+            && isset($base_parts['host'])
+            && $base_parts['host'] !== '';
+        $has_forbidden_parts = is_array($base_parts)
+            && (isset($base_parts['user'])
+                || isset($base_parts['pass'])
+                || isset($base_parts['query'])
+                || isset($base_parts['fragment']));
+
+        if (!$valid_scheme || !$valid_host || $has_forbidden_parts) {
+            throw new \RuntimeException('Invalid application.base_url configuration.');
+        }
+
+        // accept only application-relative paths so callers cannot replace the configured origin
+        if (preg_match('/[\x00-\x1f\x7f]/', $path) === 1
+            || preg_match('~^(?:[a-z][a-z0-9+.-]*:|//)~i', $path) === 1) {
+            throw new \InvalidArgumentException('URL path must be application-relative.');
+        }
+
+        return rtrim($base_url, '/') . '/' . ltrim($path, '/');
     }
 
 

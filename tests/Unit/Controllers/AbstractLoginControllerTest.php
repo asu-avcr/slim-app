@@ -22,6 +22,7 @@ class LoginChallengeCache
     /** @var array<string, mixed> */
     private array $values = [];
     private bool $reject_next_add = FALSE;
+    private bool $reject_next_increment = FALSE;
 
 
     public function add(string $key, mixed $value, int $expiration = 0): bool
@@ -63,9 +64,14 @@ class LoginChallengeCache
         int $offset = 1,
         int $initial_value = 0,
         int $expiration = 0
-    ): int
+    ): int|false
     // Atomically initialize or increment one challenge attempt counter.
     {
+        if ($this->reject_next_increment) {
+            $this->reject_next_increment = FALSE;
+            return FALSE;
+        }
+
         if (!array_key_exists($key, $this->values)) {
             $this->values[$key] = $initial_value;
         } else {
@@ -73,6 +79,13 @@ class LoginChallengeCache
         }
 
         return $this->values[$key];
+    }
+
+
+    public function increment_reject_next(): void
+    // Make the next atomic increment fail to model an unavailable cache write.
+    {
+        $this->reject_next_increment = TRUE;
     }
 
 
@@ -223,6 +236,17 @@ class PasswordLoginController extends LoginChallengeController
 
 
 
+class TrackedPasswordLoginController extends PasswordLoginController
+// Password-only controller with the shared per-client login limiter enabled.
+{
+    const LOGIN_ATTEMPTS_TRACKING = TRUE;
+    const LOGIN_ATTEMPTS_INTERVAL = 900;
+    const LOGIN_ATTEMPTS_MAX = 4;
+}
+
+
+
+
 class FailingPasswordLoginController extends PasswordLoginController
 // password-only controller modeling a session persistence failure.
 {
@@ -248,17 +272,11 @@ class AbstractLoginControllerTest extends TestCase
     private LoginChallengeLogger $logger;
     private LoginChallengeController $controller;
     private Twig $twig;
-    private bool $remote_address_existed;
-    private mixed $remote_address_previous;
 
 
     protected function setUp(): void
     // Create an isolated controller, cache, logger, and deterministic templates.
     {
-        $this->remote_address_existed = array_key_exists('REMOTE_ADDR', $_SERVER);
-        $this->remote_address_previous = $_SERVER['REMOTE_ADDR'] ?? NULL;
-        $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
-
         $this->cache = new LoginChallengeCache();
         $this->logger = new LoginChallengeLogger();
         $this->twig = new Twig(new ArrayLoader([
@@ -277,33 +295,35 @@ class AbstractLoginControllerTest extends TestCase
     }
 
 
-    protected function tearDown(): void
-    // Restore the process-wide remote address modified by the fixture.
-    {
-        if ($this->remote_address_existed) {
-            $_SERVER['REMOTE_ADDR'] = $this->remote_address_previous;
-        } else {
-            unset($_SERVER['REMOTE_ADDR']);
-        }
-    }
-
-
-    private function request(array $post): ServerRequestInterface
+    private function request(
+        array $post,
+        string $remote_address = '127.0.0.1',
+        array $headers = []
+    ): ServerRequestInterface
     // Create one form request carrying the shared Twig view attribute.
     {
-        return (new ServerRequestFactory())
-            ->createServerRequest('POST', '/login')
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('POST', '/login', ['REMOTE_ADDR' => $remote_address])
             ->withParsedBody($post)
             ->withAttribute('view', $this->twig);
+
+        foreach ($headers as $name => $value) {
+            $request = $request->withHeader($name, $value);
+        }
+
+        return $request;
     }
 
 
     /** @param class-string<LoginChallengeController> $controller_class */
-    private function controller_create(string $controller_class): LoginChallengeController
+    private function controller_create(
+        string $controller_class,
+        array $application = ['debug' => FALSE]
+    ): LoginChallengeController
     // create another login-mode controller using the current isolated dependencies.
     {
         $container = new Container();
-        $container->set('config', new ConfigService(['application' => ['debug' => FALSE]], NULL));
+        $container->set('config', new ConfigService(['application' => $application], NULL));
         $container->set('cache', $this->cache);
         $container->set('log', $this->logger);
         return new $controller_class($container);
@@ -465,5 +485,93 @@ class AbstractLoginControllerTest extends TestCase
 
         $retry_response = $this->controller->login_action($request, new Response(), []);
         self::assertSame(400, $retry_response->getStatusCode());
+    }
+
+
+    public function test_fourth_invalid_password_request_is_rate_limited_atomically(): void
+    // Verify each failure uses one atomic counter increment and the configured boundary bans the client.
+    {
+        $controller = $this->controller_create(TrackedPasswordLoginController::class);
+        $request = $this->request([
+            'login' => 'alice',
+            'password' => 'wrong',
+            'lang' => 'en',
+        ]);
+
+        for ($attempt = 1; $attempt < 4; $attempt++) {
+            $response = $controller->login_action($request, new Response(), []);
+            self::assertSame(200, $response->getStatusCode());
+        }
+
+        $response = $controller->login_action($request, new Response(), []);
+        $expected_key = 'login-attempts/' . hash('sha256', '127.0.0.1');
+
+        self::assertSame(429, $response->getStatusCode());
+        self::assertSame(4, $this->cache->values()[$expected_key]);
+    }
+
+
+    public function test_login_limiter_uses_trusted_forwarded_client_identity(): void
+    // Verify login throttling shares the reverse-proxy trust boundary with IP authorization.
+    {
+        $controller = $this->controller_create(TrackedPasswordLoginController::class, [
+            'debug' => FALSE,
+            'trusted_proxies' => ['127.0.0.0/8'],
+            'client_ip_header' => 'X-Forwarded-For',
+        ]);
+        $request = $this->request([
+            'login' => 'alice',
+            'password' => 'wrong',
+            'lang' => 'en',
+        ], '127.0.0.1', [
+            'X-Forwarded-For' => '203.0.113.44',
+        ]);
+
+        $controller->login_action($request, new Response(), []);
+
+        $client_key = 'login-attempts/' . hash('sha256', '203.0.113.44');
+        $proxy_key = 'login-attempts/' . hash('sha256', '127.0.0.1');
+        self::assertSame(1, $this->cache->values()[$client_key]);
+        self::assertArrayNotHasKey($proxy_key, $this->cache->values());
+    }
+
+
+    public function test_successful_login_deletes_existing_attempt_window(): void
+    // Verify authentication starts a fresh limiter window instead of retaining a zero-valued key.
+    {
+        $controller = $this->controller_create(TrackedPasswordLoginController::class);
+        $controller->login_action($this->request([
+            'login' => 'alice',
+            'password' => 'wrong',
+            'lang' => 'en',
+        ]), new Response(), []);
+
+        $response = $controller->login_action($this->request([
+            'login' => 'alice',
+            'password' => 'correct horse',
+            'lang' => 'en',
+        ]), new Response(), []);
+
+        self::assertSame(302, $response->getStatusCode());
+        self::assertArrayNotHasKey(
+            'login-attempts/' . hash('sha256', '127.0.0.1'),
+            $this->cache->values()
+        );
+    }
+
+
+    public function test_login_counter_failure_fails_closed(): void
+    // Verify an unavailable atomic counter cannot silently grant unlimited retries.
+    {
+        $controller = $this->controller_create(TrackedPasswordLoginController::class);
+        $this->cache->increment_reject_next();
+
+        $response = $controller->login_action($this->request([
+            'login' => 'alice',
+            'password' => 'wrong',
+            'lang' => 'en',
+        ]), new Response(), []);
+
+        self::assertSame(500, $response->getStatusCode());
     }
 }

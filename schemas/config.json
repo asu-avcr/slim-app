@@ -13,6 +13,11 @@
                     "type": "boolean",
                     "default": false
                 },
+                "base_url": {
+                    "type": "string",
+                    "pattern": "^https?://",
+                    "minLength": 8
+                },
                 "allowed_hosts": {
                     "type": "array",
                     "items": {

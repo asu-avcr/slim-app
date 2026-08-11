@@ -70,6 +70,15 @@ client from granting itself access by sending an allowed address in `X-Forwarded
 
 ## Client-address resolution
 
+`SlimApp\Http\ClientIpResolver` is the shared resolver used by `IPRangeMiddleware` and by
+`AbstractLoginController` when `LOGIN_ATTEMPTS_TRACKING` is enabled. This keeps network
+authorization and login throttling on the same client identity and proxy trust boundary.
+Its public interface is `__construct(object $config)` followed by
+`resolve(ServerRequestInterface $request): PhpIP\IP`. The configuration object must provide
+`get(string $path, mixed $default = null)`. Construction validates the proxy policy; resolution
+can throw `RuntimeException` for missing peer state or `DomainException` for malformed trusted
+forwarding metadata. It performs no external side effects.
+
 The authorization algorithm is:
 
 1. Validate and normalize the request's immediate `REMOTE_ADDR` as an IP literal.
@@ -102,6 +111,25 @@ field.
 
 The middleware performs no DNS queries and changes no request, session, or persistent state.
 
+## Login throttling
+
+`AbstractLoginController` resolves the client from the PSR-7 request through
+`ClientIpResolver`; it does not read `$_SERVER` directly. Failed password/input and TOTP
+submissions share one per-client counter. The cache key contains a SHA-256 digest of the
+normalized address rather than the address itself.
+
+When `LOGIN_ATTEMPTS_TRACKING` is true, the first failed submission atomically creates a counter
+at one with `LOGIN_ATTEMPTS_INTERVAL` expiry. Later failures atomically increment it without
+extending the original expiry, producing a fixed window. A request that reaches
+`LOGIN_ATTEMPTS_MAX` receives HTTP 429, and subsequent requests remain blocked until expiry.
+A fully successful login deletes the counter. Cache service failures and malformed stored
+counters fail closed with HTTP 500 through controller or application error handling.
+
+All application instances must share the same Memcached namespace for a deployment-wide limit.
+The limit remains a combined per-client policy rather than a per-account lockout, so large NAT
+populations can share one budget. Account-specific throttling, adaptive delays, and distributed
+attack detection remain application policy outside this component.
+
 ## Compatibility and migration
 
 This contract intentionally changes earlier behavior:
@@ -115,6 +143,8 @@ This contract intentionally changes earlier behavior:
 - Access denials return HTTP 403 instead of HTTP 401.
 - Address resolution uses the PSR-7 request server parameters rather than process-global
   `$_SERVER` values, so constructed and proxied requests share the same contract.
+- Login-attempt cache keys now use the resolved client identity and a hashed key. Counters from
+  the earlier raw-`REMOTE_ADDR` key format are not migrated and expire under their old TTL.
 
 Before deployment, inventory every reverse-proxy hop, configure only owned proxy networks as
 trusted, ensure the edge proxy sanitizes forwarding headers, and test a disallowed external
@@ -127,3 +157,6 @@ localhost bypass, trusted and untrusted forwarding metadata, multiple proxy hops
 entries, malformed fields, IPv6 CIDRs, and invalid wildcard/hostname rules. Deployment tests
 should additionally exercise the real proxy and PHP server configuration because application
 tests cannot prove that an edge proxy sanitizes inbound headers.
+
+`tests/Unit/Controllers/AbstractLoginControllerTest.php` covers the atomic attempt boundary,
+trusted forwarded client identity, successful reset, and cache failure behavior.

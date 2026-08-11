@@ -65,7 +65,19 @@ class SlimAppTest extends TestCase
         $response = $application->handle($request);
 
         self::assertSame(404, $response->getStatusCode());
-        self::assertSame('no-cache', $response->getHeaderLine('Pragma'));
+        self::assertSame('', $response->getHeaderLine('Pragma'));
+    }
+
+
+    public function test_error_boundary_catches_application_middleware_exception(): void
+    // Verify middleware failures are converted to responses by the outermost error handler.
+    {
+        $application = TestApplication::create(FALSE)->application_get();
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/middleware-error');
+
+        $response = $application->handle($request);
+
+        self::assertSame(500, $response->getStatusCode());
     }
 
 

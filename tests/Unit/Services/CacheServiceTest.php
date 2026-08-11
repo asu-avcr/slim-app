@@ -20,6 +20,7 @@ class FakeMemcachedClient
 
 
     private int $result_code = \Memcached::RES_SUCCESS;
+    private ?int $forced_result_code = NULL;
 
 
     public function get(string $key): mixed
@@ -71,7 +72,34 @@ class FakeMemcachedClient
     public function getResultCode(): int
     // Return the result code from the most recent operation.
     {
+        if ($this->forced_result_code !== NULL) {
+            $result_code = $this->forced_result_code;
+            $this->forced_result_code = NULL;
+            return $result_code;
+        }
+
         return $this->result_code;
+    }
+
+
+    public function result_fail_next(int $result_code): void
+    // Override the next reported result to model a Memcached service failure.
+    {
+        $this->forced_result_code = $result_code;
+    }
+
+
+    public function delete(string $key): bool
+    // Delete a value and report an ordinary miss when it does not exist.
+    {
+        if (!array_key_exists($key, $this->values)) {
+            $this->result_code = \Memcached::RES_NOTFOUND;
+            return FALSE;
+        }
+
+        unset($this->values[$key]);
+        $this->result_code = \Memcached::RES_SUCCESS;
+        return TRUE;
     }
 }
 
@@ -154,6 +182,29 @@ class CacheServiceTest extends TestCase
 
         self::assertSame(1, $service->increment('attempts', 1, 1, 60));
         self::assertSame(2, $service->increment('attempts', 1, 1, 60));
+    }
+
+
+    public function test_unexpected_memcached_result_is_observable(): void
+    // Verify infrastructure failures cannot be mistaken for ordinary cache misses.
+    {
+        $client = new FakeMemcachedClient();
+        $service = $this->service_create($client);
+        $client->result_fail_next(\Memcached::RES_SERVER_ERROR);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Unexpected Memcached result code');
+
+        $service->get('missing', $value);
+    }
+
+
+    public function test_delete_missing_key_is_an_ordinary_miss(): void
+    // Verify reset operations can remove an already absent counter without a service error.
+    {
+        $service = $this->service_create(new FakeMemcachedClient());
+
+        self::assertFalse($service->delete('missing'));
     }
 
 

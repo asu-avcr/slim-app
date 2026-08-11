@@ -23,7 +23,9 @@ This boilerplate helps with quickly setting up a ready-to-use application and in
 - [Application components](#application-components)
 - [Testing](docs/testing.md)
 - [Security contracts and review](docs/security.md)
+- [Application runtime](docs/application-runtime.md)
 - [IP range middleware](docs/ip-range-middleware.md)
+- [JSON object projections](docs/json-object.md)
 
 
 ## Installation and basic web application setup
@@ -152,6 +154,7 @@ SlimApp `ConfigService` provides configuration to your application. All applicat
 ```yaml
 application:
     debug: false
+    base_url: https://www.example.test # required for absolute URL generation
 ```
 Put any application's own configuration options either to the `application` section of the config file or to a new separate sections. It is a good strategy to provide a JSON schema fot the application configuration. It will help to validate the config file and check if all required options have been given. Specify the config file location and schema when setting up the main application object:
 ```php
@@ -185,6 +188,15 @@ addresses belong in `application.allowed_hosts`; reverse proxies must be declare
 implicitly. See the canonical [IP range middleware contract](docs/ip-range-middleware.md) for
 configuration, proxy-chain resolution, error responses, and migration requirements.
 
+Controllers that generate absolute links through `AbstractController::make_url()` must configure
+the canonical `application.base_url`; request `Host` and forwarding headers are not used. Slim's
+error middleware is the outermost request boundary. See [application runtime](docs/application-runtime.md)
+for URL validation, base-path joining, middleware ordering, and migration behavior.
+
+`JsonObject` subclasses must explicitly declare separate `JSON_WRITABLE_PROPERTIES` and
+`JSON_READABLE_PROPERTIES`; both default to an empty fail-closed projection. See
+[JSON object projections](docs/json-object.md) before migrating an existing subclass.
+
 
 ### Cache
 
@@ -214,11 +226,12 @@ class MyController extends AbstractController
 ```
 
 `CacheService::add(string $key, mixed $value, int $expiration = 0): bool` returns
-`FALSE` when the namespaced key already exists or the cache rejects the operation.
+`FALSE` when the namespaced key already exists.
 `CacheService::increment(string $key,
 int $offset = 1, int $initial_value = 0, int $expiration = 0): int|false` returns the
-new counter value or `FALSE` on a cache error. Non-zero expiration arguments are relative
-seconds for both methods.
+new counter value. Unexpected Memcached result codes throw `RuntimeException` so service
+failures cannot be treated as an ordinary miss or contention result. Non-zero expiration
+arguments are relative seconds for both methods.
 
 At the same time, you need to provide a configuration for caching service in the application's config file.
 
