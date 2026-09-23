@@ -101,10 +101,14 @@ abstract class AbstractSessionMiddleware implements MiddlewareInterface
             return $response;
         }
         catch (HttpBadRequestException $e) {
-            // return http-401 (unauthorized) error response
+            // return http-400 bad request error response
             $response = $this->responseFactory->createResponse();
             $response->getBody()->write('Bad Request - ' . $e->getMessage());
             return $response->withStatus(400);
+        }
+        catch (\Slim\Exception\HttpException $e) {
+            // let normal routing and HTTP status exceptions bubble so Slim can render the right response
+            throw $e;
         }
         catch (\Throwable $e) {
             // on any other exception, send a report to admin and return http-500 error response

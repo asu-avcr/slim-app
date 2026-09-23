@@ -3,7 +3,11 @@
 namespace SlimApp;
 
 use DI\Container;
+use Psr\Http\Message\ResponseInterface as Response;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\Exception\HttpNotFoundException;
 use Slim\Factory\AppFactory;
+use Slim\Middleware\ErrorMiddleware;
 use Slim\Views\Twig;
 use Slim\Views\TwigMiddleware;
 
@@ -135,7 +139,30 @@ abstract class SlimApp
         $debug = $config->debug;
 
         // add error handling middleware
-        $app->addErrorMiddleware($debug, !$debug, TRUE);
+        $error_middleware = $app->addErrorMiddleware($debug, !$debug, TRUE);
+        $this->configure_error_handlers($app, $error_middleware);
+    }
+
+
+    protected function configure_error_handlers(\Slim\App $app, ErrorMiddleware $error_middleware): void
+    // Default framework behavior for route misses: render the built-in not-found template.
+    // Projects may override this to customize 404, 405, etc.
+    {
+        $twig = Twig::create(__DIR__ . '/../templates', ['cache' => FALSE]);
+
+        $error_middleware->setErrorHandler(
+            HttpNotFoundException::class,
+            function (
+                Request $request,
+                \Throwable $exception,
+                bool $displayErrorDetails,
+                bool $logErrors,
+                bool $logErrorDetails
+            ) use ($app, $twig): Response {
+                $response = $app->getResponseFactory()->createResponse(404);
+                return $twig->render($response, 'http-errors/http-404-notfound.twig.html', []);
+            }
+        );
     }
 
 

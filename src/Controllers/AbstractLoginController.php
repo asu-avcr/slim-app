@@ -503,6 +503,11 @@ abstract class AbstractLoginController extends AbstractController
     // Load and validate the current fixed-window login failure count.
     {
         if (!$this->cache->get($this->login_attempts_key($ip_address), $login_attempts)) return 0;
+
+        if (is_string($login_attempts) && preg_match('/^-?\d+$/', $login_attempts)) {
+            $login_attempts = (int) $login_attempts;
+        }
+
         if (!is_int($login_attempts) || $login_attempts < 0) {
             throw new \RuntimeException('Invalid login attempt counter');
         }
