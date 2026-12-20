@@ -37,6 +37,12 @@ Applications overriding `setup_error_handler(Slim\App $app)` must add their erro
 inside that hook. `SlimApp` calls the hook after `middleware()`; overrides should not register
 another error boundary earlier in application setup.
 
+The built-in 404 page extends `templates/html-bootstrap5/html-bootstrap5.twig.html`.
+This layout loads Bootstrap 5.3.9 (CSS and JavaScript bundle) and Bootstrap Icons 1.13.2
+(stylesheet) from jsDelivr. The browser checks a SHA-384 integrity digest for each of the
+three resources. Projects that self-host these assets can override the
+`html_styles_bootstrap` and `html_body_scripts_bootstrap` Twig blocks in their templates.
+
 ## Canonical base URL
 
 Configure the externally visible application origin and optional deployment path:

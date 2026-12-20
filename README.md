@@ -134,6 +134,7 @@ framework routing boundary.
 
 ## Documentation
 
+- [Release notes and upgrade instructions](docs/releases.md)
 - [Configuration](docs/configuration.md): `ConfigService`, schemas, configuration lookup, and
   secret-handling requirements.
 - [Application services](docs/services.md): container names, logging, cache, database, LDAP, and
@@ -155,7 +156,8 @@ framework routing boundary.
 Database and LDAP services can support an application-defined authentication backend, but SlimApp
 does not select or provide a concrete database/LDAP login policy. Twig includes a small `i18n`
 helper; locale selection and translation catalog management remain application responsibilities.
-No CSS framework, including Bootstrap, is bundled by SlimApp.
+The [built-in 404 page](docs/application-runtime.md#error-boundary-and-middleware-order)
+loads Bootstrap from a CDN through its Twig layout.
 
 ## Development
 

@@ -162,9 +162,11 @@ side-effect boundaries.
 
 ## Compatibility
 
-Production code and dependency constraints target PHP 8.2 or newer. The test dependency is
-PHPUnit 11.5. A PHP 8.2 grammar parse is part of the review evidence, but the complete suite
-must also run on a real PHP 8.2 runtime in CI.
+Production code supports PHP 8.2 or newer. The Composer minimums for Slim, Slim PSR-7,
+OTPHP and Twig exclude older releases affected by published advisories. SlimApp declares Twig
+directly because it uses Twig filters and functions and ships templates. Consumer applications
+can check their resolved versions with `composer audit --locked`. The [testing guide](testing.md)
+describes the PHPUnit branches supported on each PHP runtime.
 
 ## Open security decisions requiring approval
 

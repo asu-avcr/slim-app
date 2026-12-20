@@ -7,6 +7,7 @@ namespace SlimApp\Tests\Integration\Http;
 use PHPUnit\Framework\TestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
+use Slim\Views\Twig;
 use SlimApp\Services\CurlService;
 use SlimApp\Tests\Support\DefaultRouteApplication;
 use SlimApp\Tests\Support\TestApplication;
@@ -91,6 +92,27 @@ class SlimAppTest extends TestCase
         $response = $application->handle($request);
 
         self::assertSame(500, $response->getStatusCode());
+    }
+
+
+    public function test_builtin_error_template_loads_integrity_checked_assets(): void
+    // Verify the rendered 404 page pins its Bootstrap resources and enables browser integrity checks.
+    {
+        // render through Twig inheritance so the checks cover the markup sent to the browser
+        $twig = Twig::create(dirname(__DIR__, 3) . '/templates');
+        $html = $twig->fetch('http-errors/http-404-notfound.twig.html');
+        $document = new \DOMDocument();
+        $document->loadHTML($html, LIBXML_NONET);
+        $assets = (new \DOMXPath($document))->query('//link[@href] | //script[@src]');
+
+        // require an exact CDN version and a SHA-384 digest for each stylesheet and script
+        self::assertCount(3, $assets);
+        foreach ($assets as $asset) {
+            $url = $asset->getAttribute($asset->tagName === 'link' ? 'href' : 'src');
+            self::assertMatchesRegularExpression('~^https://cdn\.jsdelivr\.net/npm/bootstrap(?:-icons)?@\d+\.\d+\.\d+/~', $url);
+            self::assertMatchesRegularExpression('~^sha384-[A-Za-z0-9+/]{64}$~D', $asset->getAttribute('integrity'));
+            self::assertSame('anonymous', $asset->getAttribute('crossorigin'));
+        }
     }
 
 

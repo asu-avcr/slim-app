@@ -14,14 +14,15 @@ Slim's request, middleware, routing, and response lifecycle is described in the
 ## Requirements
 
 Testing requires PHP 8.2 or newer and the development dependencies installed by Composer.
-PHPUnit 11.5 is the test baseline because it supports PHP 8.2:
+Install the test runner with the project's development dependencies.
 
 ```bash
 composer install
 ```
 
-PHPUnit 11.5 is installed through `require-dev`. The repository already depends on
-`slim/psr7`, so HTTP integration tests do not need another request or response package.
+Composer selects the newest compatible PHPUnit branch from `require-dev`. PHP 8.2 uses PHPUnit 11.
+PHP 8.3 and 8.4.0 use PHPUnit 12. PHP 8.4.1 and later can use PHPUnit 13. The supported version
+ranges are in `composer.json`. All three branches use the same `phpunit.xml` and test commands.
 
 ## Commands
 
@@ -139,9 +140,8 @@ Code coverage is optional and requires PCOV or Xdebug. Neither extension is requ
 ordinary test commands. Coverage output belongs under `build/coverage/`, which is ignored
 by Git.
 
-The supported PHP baseline is 8.2. The production dependencies and PHPUnit 11.5 support
-that runtime. The ordinary suite should also be run on PHP 8.2 in CI; parsing the source with
-a target grammar is useful but does not replace executing it on the minimum runtime.
+The supported PHP baseline is 8.2. Run the ordinary suite on this version in CI to exercise
+both the application and its resolved dependencies on the minimum runtime.
 
 Any public behavior change must update its tests and this document or the relevant canonical
 component documentation in the same change.
