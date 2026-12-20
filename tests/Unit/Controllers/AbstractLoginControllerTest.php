@@ -512,22 +512,21 @@ class AbstractLoginControllerTest extends TestCase
 
 
     public function test_login_attempt_counter_accepts_numeric_strings_from_cache(): void
-    // Memcached can return integer counters as strings; the controller should treat them as valid counts.
+    // Verify a numeric string counter reaches the same fourth-attempt limit as an integer.
     {
+        // seed the existing Memcached counter in its string representation
         $controller = $this->controller_create(TrackedPasswordLoginController::class);
         $expected_key = 'login-attempts/' . hash('sha256', '127.0.0.1');
+        self::assertTrue($this->cache->add($expected_key, '3'));
 
-        $values = (new \ReflectionObject($this->cache))->getProperty('values');
-        $values->setAccessible(TRUE);
-        $values->setValue($this->cache, [$expected_key => '3']);
-
+        // the next failed password increments the stored count and triggers the limit
         $response = $controller->login_action($this->request([
             'login' => 'alice',
             'password' => 'wrong',
             'lang' => 'en',
         ]), new Response(), []);
 
-        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(429, $response->getStatusCode());
         self::assertSame(4, $this->cache->values()[$expected_key]);
     }
 
