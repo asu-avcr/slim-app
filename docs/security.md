@@ -176,5 +176,5 @@ This remaining item was not changed because it requires a separate public API de
    transport for a newly created JWT. Defining template syntax/dependency policy and JWT
    response semantics are public API decisions.
 Database SSL trust roots, LDAP certificate verification, Memcached network isolation, and
-mail transport trust remain deployment responsibilities. External-service integration tests
-are not currently implemented; see `docs/testing.md`.
+mail transport trust remain deployment responsibilities. The [testing guide](testing.md#external-service-integration)
+covers local mail delivery checks and the remaining external-service test gaps.

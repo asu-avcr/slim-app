@@ -35,15 +35,16 @@ class MailService
     }
 
 
-    public function send($subject, $body, $to, $cc=NULL, $bcc=NULL, $replyto=NULL) 
-    // Send email to recipients.
-    // To, Cc, Bcc parameters can be either a string or an array of strings or a NULL value.
-    // In case of an array, each item is added as a recipient. ReplyTo must be an email or NULL.
+    public function send($subject, $body, $to, $cc=NULL, $bcc=NULL, $replyto=NULL)
+    // Send a plain-text message. Each recipient list accepts a comma-separated string, array or null.
+    // Reply-To is a single address used for replies, independent of the delivery recipients.
     {
+        // require mail settings before constructing the transport
         if (!$this->mail_conf) {
             throw new \RuntimeException("SlimApp\Services\MailService has been used without configuration");
         }
 
+        // select the configured transport and prepare the message content
         $email = new PHPMailer(TRUE);
         $email->CharSet = "UTF-8";
         if ($this->mail_conf->get('transport') == 'smtp') {
@@ -61,23 +62,31 @@ class MailService
         $email->Subject= $subject;
         $email->Body = str_replace("\0", "", $body)."\n";    // remove null bytes
 
+        // preserve each recipient's role so blind copies stay out of the visible address lists
         if (!empty($to)) {
             $list = is_array($to) ? $to : explode(',',$to);
-            foreach ($list as $addr) $email->AddAddress(trim($addr));
+            foreach ($list as $addr) {
+                $email->addAddress(trim($addr));
+            }
         }
         if (!empty($cc)) {
             $list = is_array($cc) ? $cc : explode(',',$cc);
-            foreach ($list as $addr) $email->AddAddress(trim($addr));
+            foreach ($list as $addr) {
+                $email->addCC(trim($addr));
+            }
         }
         if (!empty($bcc)) {
             $list = is_array($bcc) ? $bcc : explode(',',$bcc);
-            foreach ($list as $addr) $email->AddAddress(trim($addr));
+            foreach ($list as $addr) {
+                $email->addBCC(trim($addr));
+            }
         }
         if ($replyto) {
-            $email->AddReplyTo($replyto);
+            $email->addReplyTo($replyto);
         }
 
-        $email->Send();
+        // deliver only after PHPMailer has validated all supplied addresses
+        $email->send();
     }
 
 

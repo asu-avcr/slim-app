@@ -166,8 +166,9 @@ composer test
 ```
 
 Focused unit and integration commands are described in [testing](docs/testing.md). Before deploying
-or releasing, also run `composer audit` in an environment with Packagist access and review the
-application's own dependencies and infrastructure.
+or releasing, also run `composer audit --locked` in an environment with Packagist access and
+review the application's own dependencies and infrastructure. Mail-related releases require
+the [local delivery checks](docs/testing.md#mail-delivery).
 
 ## Production checklist
 

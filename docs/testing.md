@@ -98,7 +98,7 @@ uses an in-memory configuration array with debug output disabled.
 
 ## External-service integration
 
-Database, cache, Memcached session, LDAP, and mail transports require separate
+Database, cache, Memcached session, and LDAP require separate
 external-service integration suites. Those suites are not implemented yet and are not part
 of `composer test`.
 
@@ -113,6 +113,25 @@ When added, they must:
 The current local PHP runtime provides `pdo_mysql`, `mysqli`, `memcached`, and `ldap`,
 but not `pdo_sqlite`. Database integration should therefore use a disposable MySQL
 instance unless the supported persistence contract changes.
+
+### Mail delivery
+
+Before tagging a mail-related release, run the ordinary suite and the separate local
+delivery test. The latter requires Python 3 with `aiosmtpd` (tested with 1.4.6),
+`msmtp` on `PATH` (tested with 1.8.32), and an available loopback port 11025.
+Run from the repository root with the development dependencies installed.
+
+```bash
+composer test
+python3 tests/Transport/mail_delivery.py -v
+composer audit --locked
+```
+
+The test starts and stops a disposable SMTP catcher on `127.0.0.1`. It invokes
+`MailService::send()` over SMTP and through the sendmail-compatible `msmtp` command.
+It checks the envelope recipients independently of the delivered To, Cc and Reply-To
+headers, checks that blind addresses stay private, and exercises delivery rejection on both
+transports. Only the test PHP process uses `tests/Fixtures/sendmail` as its sendmail command.
 
 ## Coverage and compatibility
 

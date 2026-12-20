@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SlimApp\Tests\Unit\Services;
 
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPMailer\PHPMailer\Exception;
 use SlimApp\Services\ConfigService;
 use SlimApp\Services\MailService;
 
@@ -46,6 +48,23 @@ class MailServiceTest extends TestCase
         ], NULL));
 
         self::assertInstanceOf(MailService::class, $service);
+    }
+
+
+    #[TestWith(['invalid', null])]
+    #[TestWith([null, 'invalid'])]
+    public function test_invalid_copy_address_fails_before_delivery(?string $cc, ?string $bcc): void
+    // Verify invalid addresses are rejected for either copy list before opening the transport.
+    {
+        // provide a valid primary recipient so the error identifies the invalid copy
+        $service = new MailService(new ConfigService([
+            'transport' => 'sendmail',
+            'sender_email' => 'sender@example.test',
+        ], null));
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Invalid address');
+        $service->send('subject', 'body', 'to@example.test', $cc, $bcc);
     }
 
 

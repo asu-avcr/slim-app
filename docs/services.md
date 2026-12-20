@@ -211,8 +211,8 @@ avoid logging DNs and directory data unnecessarily, and never log supplied passw
 
 ## MailService
 
-`MailService` uses PHPMailer for direct application email and is separate from LoggingService's
-native mail handler. It supports local sendmail and SMTP:
+`MailService` requires `phpmailer/phpmailer:^7.5` for direct application email over SMTP or
+local sendmail. LoggingService uses its own native mail handler.
 
 ```yaml
 mail:
@@ -238,8 +238,13 @@ send_template(string $template, array $params, $to, $cc = null, $bcc = null, $re
 send_error_report(Throwable $e, string $class, string $email)
 ```
 
-`send()` accepts comma-separated recipient strings or arrays and sends a plain-text UTF-8 message.
-PHPMailer configuration or delivery failures throw exceptions.
+`send()` sends a plain-text UTF-8 message. Each of `$to`, `$cc`, and `$bcc` accepts a
+comma-separated string, an array of addresses, or `null`. Supply at least one recipient across
+the three lists. To and Cc appear in the delivered message. Blind-copy recipients receive the
+message privately. With sendmail, the local mailer reads the Bcc header for delivery and must
+strip it before forwarding. The optional `$replyto` sets a single Reply-To address.
+PHPMailer raises an exception for invalid addresses or transport failures.
+See the [local delivery tests](testing.md#mail-delivery).
 
 `send_template()` requires `StringTemplate\SprintfEngine`, which is not included in this package's
 Composer dependencies. It therefore throws `RuntimeException` in a normal installation unless the
@@ -260,8 +265,8 @@ responses appropriate to their domain. SlimApp does not silently retry service o
 
 Unit tests cover configuration, cache result semantics, logging setup, LDAP exception metadata, mail
 configuration, and selected failure behavior. The default test suite does not connect to disposable
-MySQL, LDAP, SMTP, or Memcached services. The missing external-service integration coverage and
-requirements for adding it are documented in [testing](testing.md).
+MySQL, LDAP, SMTP, or Memcached services. The testing guide covers the separate mail delivery
+checks and remaining coverage gaps. See [external-service integration](testing.md#external-service-integration).
 
 The service layer supports PHP 8.2 or newer. Configuration schemas are in `schemas/cache.json`,
 `schemas/database.json`, `schemas/ldap.json`, `schemas/logging.json`, and `schemas/mail.json`.
